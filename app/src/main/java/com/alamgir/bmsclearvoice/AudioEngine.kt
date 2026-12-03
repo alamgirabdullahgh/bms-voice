@@ -126,6 +126,7 @@ class AudioEngine(private val context: Context) {
             var lockout = 0
             var openFrames = 0
             var winMin = 1f; var winMax = 0f; var winN = 0
+            var fbPenalty = 1f   // grows each time feedback is caught, makes the gate harder to open
 
             var hpX = 0f; var hpY = 0f
             val hpA = 0.985f                       // ~110 Hz high-pass (removes rumble/wind)
@@ -166,6 +167,7 @@ class AudioEngine(private val context: Context) {
                 if (mode == OutputMode.PHONE_SPEAKER) openTh *= 1.5f   // extra feedback guard
                 // Bluetooth: speaker is next to the phone, so be much stricter. Zero background sound.
                 else openTh = max(openTh * 1.6f, 0.02f)
+                openTh *= fbPenalty
                 val closeTh = openTh * 0.6f
 
                 // need 3 loud frames in a row (30 ms) to open: ignores clicks, pops, bursts
@@ -181,11 +183,16 @@ class AudioEngine(private val context: Context) {
                     if (rms < winMin) winMin = rms
                     if (rms > winMax) winMax = rms
                     winN++
-                    if (winN >= 300) {
-                        if (openFrames >= 300 && winMax < winMin * 2.2f + 0.002f) { lockout = 200 }
+                    val steady = winMax < winMin * 2.2f + 0.002f
+                    // loud + steady for 1 s  => speaker->mic howl; quieter steady for 3 s => hiss/hum
+                    if ((winN >= 100 && winMin > 0.015f && steady) || (winN >= 300 && steady)) {
+                        lockout = 300; fbPenalty = minOf(4f, fbPenalty * 1.6f)
                         winMin = 1f; winMax = 0f; winN = 0
-                    }
-                } else { openFrames = 0; winMin = 1f; winMax = 0f; winN = 0 }
+                    } else if (winN >= 300) { winMin = 1f; winMax = 0f; winN = 0 }
+                } else {
+                    openFrames = 0; winMin = 1f; winMax = 0f; winN = 0
+                    fbPenalty = maxOf(1f, fbPenalty - 0.0005f)
+                }
                 gateOpen = open
 
                 // Output the oldest queued frame (4-frame lookahead so speech onset is not clipped)
