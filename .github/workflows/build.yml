@@ -20,7 +20,13 @@ jobs:
           gradle-version: 8.7
       # স্থির সাইনিং কী (app/dr.keystore) দিয়ে সই; versionCode = 100 + run_number, ট্যাগ v1.0.<run_number>
       - name: Build release APK (same fixed key, no code shrinking)
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+      - name: Show errors (annotations)
+        if: failure()
+        run: |
+          grep -E "^e: |error:|What went wrong|Execution failed|> " build.log | head -15 | while IFS= read -r l; do echo "::error::${l:0:900}"; done
       - name: Publish APK to Releases
         env:
           GH_TOKEN: ${{ github.token }}
