@@ -179,7 +179,10 @@ class AudioEngine(private val context: Context) {
 
                 // steady-level guard: speech varies a lot, speaker->mic feedback / hiss does not.
                 // If the gate stays open >3 s with an almost constant level, force it shut for 2 s.
-                if (open) {
+                if (mode != OutputMode.BLUETOOTH) {
+                    // phone speaker: mouth is next to the speaker by design, no feedback lockout/penalty
+                    lockout = 0; fbPenalty = 1f
+                } else if (open) {
                     openFrames++
                     if (rms < winMin) winMin = rms
                     if (rms > winMax) winMax = rms
@@ -204,7 +207,7 @@ class AudioEngine(private val context: Context) {
                     // after the gate has been shut ~1.5 s, stop the stream completely so the
                     // Bluetooth speaker gets no signal at all (no hiss / idle noise)
                     if (open) closedFrames = 0 else if (gain <= 0f) closedFrames++
-                    if (!open && closedFrames > 150) {
+                    if (mode == OutputMode.BLUETOOTH && !open && closedFrames > 150) {
                         if (!paused) { try { track.pause(); track.flush() } catch (_: Exception) {}; paused = true }
                     } else {
                         if (paused) { try { track.play() } catch (_: Exception) {}; paused = false }
