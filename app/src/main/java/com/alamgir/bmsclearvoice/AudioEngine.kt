@@ -9,6 +9,7 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import kotlin.math.abs
@@ -69,6 +70,7 @@ class AudioEngine(private val context: Context) {
         var track: AudioTrack? = null
         var ns: NoiseSuppressor? = null
         var aec: AcousticEchoCanceler? = null
+        var le: LoudnessEnhancer? = null
         try {
             val source = if (mode == OutputMode.PHONE_SPEAKER)
                 MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC
@@ -111,6 +113,11 @@ class AudioEngine(private val context: Context) {
                 onError("No Bluetooth speaker connected"); return
             }
             target?.let { track.setPreferredDevice(it) }
+
+            // Push the system music volume to max, then add extra gain on top of it
+            try { am.setStreamVolume(AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0) } catch (_: Exception) {}
+            try { le = LoudnessEnhancer(track.audioSessionId).also { it.enabled = true } } catch (_: Exception) {}
+            var leGainMb = Int.MIN_VALUE
 
             val inBuf = ShortArray(FRAME)
             val outBuf = ShortArray(FRAME)
@@ -203,7 +210,13 @@ class AudioEngine(private val context: Context) {
                 if (qFilled == LA) {
                     val oldest = queue[0]
                     val target = if (open) 1f else 0f
-                    val vol = Settings.volume / 100f / sqrt(fbPenalty)
+                    val vReq = Settings.volume / 100f
+                    // up to 150% is applied digitally (soft-clipped); anything above goes to the
+                    // LoudnessEnhancer, which boosts beyond the phone's own volume limit
+                    val vDig = minOf(vReq, 1.5f)
+                    val gMb = if (vReq > 1.5f) (2000f * kotlin.math.log10(vReq / 1.5f)).toInt() else 0
+                    if (gMb != leGainMb) { leGainMb = gMb; try { le?.setTargetGain(gMb) } catch (_: Exception) {} }
+                    val vol = vDig / sqrt(fbPenalty)
                     // after the gate has been shut ~1.5 s, stop the stream completely so the
                     // Bluetooth speaker gets no signal at all (no hiss / idle noise)
                     if (open) closedFrames = 0 else if (gain <= 0f) closedFrames++
@@ -240,6 +253,7 @@ class AudioEngine(private val context: Context) {
             try { track?.release() } catch (_: Exception) {}
             try { ns?.release() } catch (_: Exception) {}
             try { aec?.release() } catch (_: Exception) {}
+            try { le?.release() } catch (_: Exception) {}
         }
     }
 }

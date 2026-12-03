@@ -115,7 +115,7 @@ class MainActivity : Activity() {
 
         val volLabel = text("Volume: ${Settings.volume}%", 14f).apply { setPadding(0, dp(18), 0, 0) }
         root.addView(volLabel)
-        root.addView(seek(250, Settings.volume) { Settings.volume = it; volLabel.text = "Volume: $it%" })
+        root.addView(seek(500, Settings.volume) { Settings.volume = it; volLabel.text = "Volume: $it%" })
 
         startBtn = Button(this).apply {
             textSize = 20f; setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD)
