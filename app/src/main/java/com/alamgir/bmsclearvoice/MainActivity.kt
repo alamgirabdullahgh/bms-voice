@@ -3,6 +3,8 @@ package com.alamgir.bmsclearvoice
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -35,6 +37,17 @@ class MainActivity : Activity() {
     private lateinit var startBtn: Button
     private lateinit var tip: TextView
     private lateinit var audioManager: AudioManager
+    private lateinit var verText: TextView
+    private lateinit var updBtn: Button
+    private lateinit var shareBtn: Button
+
+    // ───── অ্যাপের নিজের আপডেট (daily-ruqyah-এর মতো) ─────
+    @Volatile private var newer: BgUpdater.Info? = null
+    @Volatile private var updBusy = false
+    @Volatile private var updPct = 0
+    private var canInstall = true
+    private var pendingPerm = false
+    private var lastCheck = 0L
 
     private val ticker = object : Runnable {
         override fun run() { refresh(); handler.postDelayed(this, 80) }
@@ -66,7 +79,9 @@ class MainActivity : Activity() {
             setPadding(dp(22), dp(36), dp(22), dp(24))
             setBackgroundColor(Color.parseColor("#101418"))
         }
-        root.addView(text("BMS ClearVoice", 28f, bold = true))
+        root.addView(text("bms", 28f, bold = true))
+        verText = text("", 12f, Color.parseColor("#8A99A8"))
+        root.addView(verText)
         root.addView(text("Bluetooth  \u2022  Microphone  \u2022  Speaker", 13f, Color.parseColor("#8A99A8")))
 
         val group = RadioGroup(this).apply { setPadding(0, dp(22), 0, 0) }
@@ -114,6 +129,22 @@ class MainActivity : Activity() {
         root.addView(errorText)
         tip = text("", 12f, Color.parseColor("#8A99A8")).apply { setPadding(0, dp(14), 0, 0) }
         root.addView(tip)
+
+        updBtn = Button(this).apply {
+            textSize = 16f; setTextColor(Color.WHITE); visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#2D7FF9"))
+            setOnClickListener { doUpdate(false) }
+        }
+        root.addView(updBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(18) })
+        shareBtn = Button(this).apply {
+            text = "Share app"; textSize = 14f; setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#26303A"))
+            setOnClickListener { shareApp() }
+        }
+        root.addView(shareBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
+        try { verText.text = "bms v" + packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) {}
 
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.parseColor("#101418")); addView(root) })
     }
@@ -178,6 +209,103 @@ class MainActivity : Activity() {
         startForegroundService(i)
     }
 
-    override fun onResume() { super.onResume(); handler.post(ticker) }
-    override fun onPause() { handler.removeCallbacks(ticker); super.onPause() }
+    private fun shareApp() {
+        try {
+            val u = ApkShareProvider.uri(this)
+            val i = Intent(Intent.ACTION_SEND).apply {
+                type = "application/vnd.android.package-archive"
+                putExtra(Intent.EXTRA_STREAM, u)
+                putExtra(Intent.EXTRA_SUBJECT, "bms")
+                clipData = android.content.ClipData.newRawUri(ApkShareProvider.NAME, u)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(i, "bms শেয়ার করুন"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "Share failed", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showUpdate() {
+        val n = newer
+        val has = n != null && n.v > BgUpdater.cur(this)
+        updBtn.visibility = if (has || updBusy) View.VISIBLE else View.GONE
+        updBtn.isEnabled = !updBusy
+        updBtn.text = when {
+            updBusy -> if (updPct >= 100) "Installing…" else "Updating $updPct%"
+            !canInstall -> "Allow update"
+            else -> "Update"
+        }
+    }
+
+    // ব্যাকগ্রাউন্ড থ্রেডে নতুন রিলিজ খোঁজে; পেলে (অনুমতি থাকলে) নিজে থেকেই বসায়
+    private fun checkUpdate() {
+        if (updBusy || UpdateService.running) return
+        lastCheck = System.currentTimeMillis()
+        Thread {
+            try {
+                val i = BgUpdater.fetch()
+                newer = i
+                handler.post {
+                    canInstall = packageManager.canRequestPackageInstalls()
+                    showUpdate()
+                    val sp = BgUpdater.sp(this)
+                    if (i.v > BgUpdater.cur(this) && canInstall && !updBusy && sp.getString("ui_auto", "") != i.tag) {
+                        sp.edit().putString("ui_auto", i.tag).apply()
+                        doUpdate(true)
+                    }
+                }
+            } catch (e: Exception) {}
+        }.start()
+    }
+
+    private fun doUpdate(auto: Boolean) {
+        val n = newer ?: return
+        if (updBusy) return
+        canInstall = packageManager.canRequestPackageInstalls()
+        if (!canInstall) {
+            if (auto) return
+            pendingPerm = true
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            } catch (e: Exception) {}
+            return
+        }
+        if (UpdateService.running) return
+        updBusy = true; updPct = 0; showUpdate()
+        // ডাউনলোড ফোরগ্রাউন্ড সার্ভিসে চলে: অ্যাপ মিনিমাইজ করলেও আপডেট চলতেই থাকে
+        UpdateService.listener = BgUpdater.Pct { p -> updPct = p; handler.post { showUpdate() } }
+        UpdateService.done = UpdateService.Done { ok ->
+            UpdateService.listener = null; UpdateService.done = null
+            handler.post {
+                if (ok) { updPct = 100; handler.postDelayed({ updBusy = false; showUpdate() }, 60000) }
+                else { updBusy = false; showUpdate(); Toast.makeText(this, "ব্যর্থ — আবার চাপুন", Toast.LENGTH_SHORT).show() }
+            }
+        }
+        try {
+            startForegroundService(Intent(this, UpdateService::class.java).putExtra("url", n.url))
+        } catch (e: Exception) {
+            UpdateService.listener = null; UpdateService.done = null
+            updBusy = false; showUpdate()
+        }
+    }
+
+    private val updTicker = object : Runnable {
+        override fun run() { checkUpdate(); handler.postDelayed(this, 5000) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.post(ticker)
+        BgUpdater.fg = true
+        BgUpdater.clearNotice(this)
+        BgUpdater.schedule(this, 60 * 1000L) // ব্যাকগ্রাউন্ড আপডেট-পাহারা চালু
+        if (pendingPerm && packageManager.canRequestPackageInstalls()) { pendingPerm = false; canInstall = true; doUpdate(false) }
+        handler.post(updTicker)
+    }
+    override fun onPause() {
+        BgUpdater.fg = false
+        handler.removeCallbacks(updTicker)
+        handler.removeCallbacks(ticker)
+        super.onPause()
+    }
 }

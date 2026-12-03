@@ -2,6 +2,7 @@ name: Build APK
 on:
   push:
     branches: [main]
+    paths-ignore: ["README.md", "CLAUDE.md", "*.md", "tools/handoff/**"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,12 +18,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
-      - name: Publish release
+      # স্থির সাইনিং কী (app/dr.keystore) দিয়ে সই; versionCode = 100 + run_number, ট্যাগ v1.0.<run_number>
+      - name: Build release APK (same fixed key, no code shrinking)
+        run: gradle assembleRelease --no-daemon --stacktrace
+      - name: Publish APK to Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk BMS-ClearVoice.apk
-          gh release delete latest -y --cleanup-tag || true
-          gh release create latest BMS-ClearVoice.apk --title "BMS ClearVoice (latest)" --notes "Install BMS-ClearVoice.apk on your Android phone."
+          cp app/build/outputs/apk/release/app-release.apk BMS.apk
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create "v1.0.${{ github.run_number }}" BMS.apk --title "bms v1.0.${{ github.run_number }}" --notes "ডাউনলোড করে ফোনে ইনস্টল করুন। অ্যাপের ভেতর থেকেও আপডেট করা যায় (অটো আপডেটও হয়)।" --latest

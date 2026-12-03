@@ -1,4 +1,4 @@
-# BMS ClearVoice
+# bms
 
 B = Bluetooth, M = Microphone, S = Speaker.
 Talk into your phone's mic and hear yourself on the phone speaker or on a Bluetooth speaker, with a noise gate so there is **no background hiss when you are silent**.
