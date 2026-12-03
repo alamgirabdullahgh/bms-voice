@@ -1,5 +1,5 @@
-# bms – notes
-অ্যাপের নাম শুধু **bms** (applicationId `com.alamgir.bmsclearvoice` অপরিবর্তিত, নাহলে আগের ইনস্টলের ওপর আপডেট হবে না)।
+# BMS – notes
+অ্যাপের নাম সবসময় বড় হাতের **BMS** (applicationId `com.alamgir.bmsclearvoice` অপরিবর্তিত, নাহলে আগের ইনস্টলের ওপর আপডেট হবে না)।
 Native Android (Kotlin, no dependencies). Audio engine: app/src/main/java/com/alamgir/bmsclearvoice/AudioEngine.kt.
 
 ## আপডেট ও সাইনিং (daily-ruqyah থেকে হুবহু কপি; বাধ্যতামূলক, ভাঙা যাবে না)

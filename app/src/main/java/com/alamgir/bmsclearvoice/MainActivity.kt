@@ -78,7 +78,7 @@ class MainActivity : Activity() {
             setPadding(dp(22), dp(36), dp(22), dp(24))
             setBackgroundColor(Color.parseColor("#101418"))
         }
-        root.addView(text("bms", 28f, bold = true))
+        root.addView(text("BMS", 28f, bold = true))
         verText = text("", 12f, Color.parseColor("#8A99A8"))
         root.addView(verText)
         root.addView(text("Bluetooth  \u2022  Microphone  \u2022  Speaker", 13f, Color.parseColor("#8A99A8")))
@@ -143,7 +143,7 @@ class MainActivity : Activity() {
         }
         root.addView(shareBtn, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
-        try { verText.text = "bms v" + packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) {}
+        try { verText.text = "BMS v" + packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) {}
 
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.parseColor("#101418")); addView(root) })
     }
@@ -214,11 +214,11 @@ class MainActivity : Activity() {
             val i = Intent(Intent.ACTION_SEND).apply {
                 type = "application/vnd.android.package-archive"
                 putExtra(Intent.EXTRA_STREAM, u)
-                putExtra(Intent.EXTRA_SUBJECT, "bms")
+                putExtra(Intent.EXTRA_SUBJECT, "BMS")
                 clipData = android.content.ClipData.newRawUri(ApkShareProvider.NAME, u)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            startActivity(Intent.createChooser(i, "bms শেয়ার করুন"))
+            startActivity(Intent.createChooser(i, "BMS শেয়ার করুন"))
         } catch (e: Exception) {
             Toast.makeText(this, "Share failed", Toast.LENGTH_SHORT).show()
         }

@@ -114,9 +114,18 @@ class AudioEngine(private val context: Context) {
 
             val inBuf = ShortArray(FRAME)
             val outBuf = ShortArray(FRAME)
-            var prev = FloatArray(FRAME)
+            // 4-frame (40 ms) lookahead queue so speech onset is kept even though the gate
+            // needs a few frames of proof before it opens (stops clicks/pops from opening it)
+            val LA = 4
+            val queue = Array(LA) { FloatArray(FRAME) }
+            var qFilled = 0
             var cur = FloatArray(FRAME)
-            var havePrev = false
+            var aboveCount = 0
+            var closedFrames = 0
+            var paused = false
+            var lockout = 0
+            var openFrames = 0
+            var winMin = 1f; var winMax = 0f; var winN = 0
 
             var hpX = 0f; var hpY = 0f
             val hpA = 0.985f                       // ~110 Hz high-pass (removes rumble/wind)
@@ -155,27 +164,56 @@ class AudioEngine(private val context: Context) {
                 val s = Settings.sensitivity / 100f
                 var openTh = max(noiseFloor * (4.5f - 2.5f * s), 0.03f - 0.026f * s)
                 if (mode == OutputMode.PHONE_SPEAKER) openTh *= 1.5f   // extra feedback guard
+                // Bluetooth: speaker is next to the phone, so be much stricter. Zero background sound.
+                else openTh = max(openTh * 1.6f, 0.02f)
                 val closeTh = openTh * 0.6f
 
-                if (rms > openTh) { open = true; hold = HOLD_FRAMES }
+                // need 3 loud frames in a row (30 ms) to open: ignores clicks, pops, bursts
+                if (rms > openTh) aboveCount++ else aboveCount = 0
+                if (lockout > 0) { lockout--; open = false; hold = 0; aboveCount = 0 }
+                else if (aboveCount >= 3) { open = true; hold = HOLD_FRAMES }
                 else if (rms < closeTh) { if (hold > 0) hold--; if (hold == 0) open = false }
+
+                // steady-level guard: speech varies a lot, speaker->mic feedback / hiss does not.
+                // If the gate stays open >3 s with an almost constant level, force it shut for 2 s.
+                if (open) {
+                    openFrames++
+                    if (rms < winMin) winMin = rms
+                    if (rms > winMax) winMax = rms
+                    winN++
+                    if (winN >= 300) {
+                        if (openFrames >= 300 && winMax < winMin * 2.2f + 0.002f) { lockout = 200 }
+                        winMin = 1f; winMax = 0f; winN = 0
+                    }
+                } else { openFrames = 0; winMin = 1f; winMax = 0f; winN = 0 }
                 gateOpen = open
 
-                // Output the previous frame (1-frame lookahead so speech onset is not clipped)
-                if (havePrev) {
+                // Output the oldest queued frame (4-frame lookahead so speech onset is not clipped)
+                if (qFilled == LA) {
+                    val oldest = queue[0]
                     val target = if (open) 1f else 0f
                     val vol = Settings.volume / 100f
-                    for (i in 0 until FRAME) {
-                        gain = if (gain < target) minOf(target, gain + atk) else maxOf(target, gain - rel)
-                        var v = prev[i] * gain * vol
-                        val a = abs(v)
-                        if (a > 0.8f) v = (if (v < 0) -1f else 1f) * (0.8f + 0.2f * tanh((a - 0.8f) / 0.2f))
-                        outBuf[i] = (v.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                    // after the gate has been shut ~1.5 s, stop the stream completely so the
+                    // Bluetooth speaker gets no signal at all (no hiss / idle noise)
+                    if (open) closedFrames = 0 else if (gain <= 0f) closedFrames++
+                    if (!open && closedFrames > 150) {
+                        if (!paused) { try { track.pause(); track.flush() } catch (_: Exception) {}; paused = true }
+                    } else {
+                        if (paused) { try { track.play() } catch (_: Exception) {}; paused = false }
+                        for (i in 0 until FRAME) {
+                            gain = if (gain < target) minOf(target, gain + atk) else maxOf(target, gain - rel)
+                            var v = oldest[i] * gain * vol
+                            val a = abs(v)
+                            if (a > 0.8f) v = (if (v < 0) -1f else 1f) * (0.8f + 0.2f * tanh((a - 0.8f) / 0.2f))
+                            outBuf[i] = if (gain <= 0f) 0 else (v.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                        }
+                        track.write(outBuf, 0, FRAME)
                     }
-                    track.write(outBuf, 0, FRAME)
                 }
-                val t = prev; prev = cur; cur = t
-                havePrev = true
+                // rotate queue: drop oldest, append current
+                val recycled = if (qFilled == LA) queue[0] else null
+                if (qFilled == LA) { for (k in 0 until LA - 1) queue[k] = queue[k + 1]; queue[LA - 1] = cur; cur = recycled!! }
+                else { queue[qFilled] = cur; qFilled++; cur = FloatArray(FRAME) }
             }
         } catch (e: SecurityException) {
             onError("Microphone permission is missing")

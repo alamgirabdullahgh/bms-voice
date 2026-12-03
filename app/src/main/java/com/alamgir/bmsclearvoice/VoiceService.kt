@@ -33,11 +33,11 @@ class VoiceService : Service() {
 
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "bms", NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel(CHANNEL, "BMS", NotificationManager.IMPORTANCE_LOW))
         val pi = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notif = Notification.Builder(this, CHANNEL)
-            .setContentTitle("bms is live")
+            .setContentTitle("BMS is live")
             .setContentText("Your voice is going to the speaker")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(pi)

@@ -33,4 +33,4 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk BMS.apk
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create "v1.0.${{ github.run_number }}" BMS.apk --title "bms v1.0.${{ github.run_number }}" --notes "ডাউনলোড করে ফোনে ইনস্টল করুন। অ্যাপের ভেতর থেকেও আপডেট করা যায় (অটো আপডেটও হয়)।" --latest
+          gh release create "v1.0.${{ github.run_number }}" BMS.apk --title "BMS v1.0.${{ github.run_number }}" --notes "ডাউনলোড করে ফোনে ইনস্টল করুন। অ্যাপের ভেতর থেকেও আপডেট করা যায় (অটো আপডেটও হয়)।" --latest
