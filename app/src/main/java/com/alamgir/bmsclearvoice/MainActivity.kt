@@ -110,7 +110,7 @@ class MainActivity : Activity() {
             Settings.sensitivity = it; sensLabel.text = "Mic sensitivity: $it%"
         })
         sensLabel.text = "Mic sensitivity: ${Settings.sensitivity}%"
-        root.addView(text("Lower = ignores more background noise, higher = picks up softer voice",
+        root.addView(text("Lower = voice must be closer to the phone (far sound ignored), higher = picks up from farther",
             11f, Color.parseColor("#8A99A8")))
 
         val volLabel = text("Volume: ${Settings.volume}%", 14f).apply { setPadding(0, dp(18), 0, 0) }

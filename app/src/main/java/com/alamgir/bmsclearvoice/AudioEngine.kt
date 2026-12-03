@@ -166,14 +166,15 @@ class AudioEngine(private val context: Context) {
                 var openTh = max(noiseFloor * (4.5f - 2.5f * s), 0.03f - 0.026f * s)
                 if (mode == OutputMode.PHONE_SPEAKER) openTh *= 1.5f   // extra feedback guard
                 // Bluetooth: speaker is next to the phone, so be much stricter. Zero background sound.
-                else openTh = max(openTh * 1.6f, 0.02f)
+                else openTh = max(openTh * 1.6f, 0.10f - 0.0008f * Settings.sensitivity)   // close-talk: far/echo sound is too quiet to open the gate
                 openTh *= fbPenalty
-                val closeTh = openTh * 0.6f
+                val closeTh = openTh * (if (mode == OutputMode.BLUETOOTH) 0.75f else 0.6f)
 
                 // need 3 loud frames in a row (30 ms) to open: ignores clicks, pops, bursts
                 if (rms > openTh) aboveCount++ else aboveCount = 0
+                val holdMax = if (mode == OutputMode.BLUETOOTH) 15 else HOLD_FRAMES
                 if (lockout > 0) { lockout--; open = false; hold = 0; aboveCount = 0 }
-                else if (aboveCount >= 3) { open = true; hold = HOLD_FRAMES }
+                else if (aboveCount >= 3) { open = true; hold = holdMax }
                 else if (rms < closeTh) { if (hold > 0) hold--; if (hold == 0) open = false }
 
                 // steady-level guard: speech varies a lot, speaker->mic feedback / hiss does not.
@@ -199,7 +200,7 @@ class AudioEngine(private val context: Context) {
                 if (qFilled == LA) {
                     val oldest = queue[0]
                     val target = if (open) 1f else 0f
-                    val vol = Settings.volume / 100f
+                    val vol = Settings.volume / 100f / sqrt(fbPenalty)
                     // after the gate has been shut ~1.5 s, stop the stream completely so the
                     // Bluetooth speaker gets no signal at all (no hiss / idle noise)
                     if (open) closedFrames = 0 else if (gain <= 0f) closedFrames++
