@@ -88,6 +88,10 @@ class CallActivity : Activity() {
         root.addView(content)
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.parseColor("#101418")); addView(root) })
         withPerms(link == CallLink.BLUETOOTH) { begin() }
+        // Wi-Fi Call: go straight to the phone's own Wi-Fi page (connect to a network or a phone's hotspot there), then come back here
+        if (link == CallLink.WIFI && savedInstanceState == null) {
+            try { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) } catch (_: Exception) {}
+        }
     }
 
     /** This phone always listens for calls; opening the screen just starts looking for nearby phones. */
@@ -298,6 +302,7 @@ class CallActivity : Activity() {
         }
         if (p2pPeers.isEmpty() && found.isEmpty()) add(label(if (finding) "Looking for phones…" else "No phones found yet.", 13f, grey), top = 8)
         add(button("Search again", "#2D7FF9") { rescan() }, 48, 14)
+        add(button("Open Wi-Fi settings", "#26303A") { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }, 44, 10)
     }
 
     @SuppressLint("MissingPermission")
