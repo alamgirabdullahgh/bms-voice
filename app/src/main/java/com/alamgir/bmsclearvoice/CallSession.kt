@@ -42,7 +42,14 @@ object CallSession {
 
     private val events = object : TransportEvents {
         override fun onIncoming(who: String) {
-            synchronized(CallSession) { if (state == CallState.WAITING) set(CallState.INCOMING, "Incoming call", who) }
+            synchronized(CallSession) {
+                if (state == CallState.WAITING) {
+                    // someone is calling: stop listening on the other link
+                    val l = listener; listener = null
+                    try { l?.close() } catch (_: Exception) {}
+                    set(CallState.INCOMING, "Incoming call", who)
+                }
+            }
         }
         override fun onAccepted() { startTalking() }
         override fun onHangup(reason: String) { endCall(reason) }
@@ -119,6 +126,49 @@ object CallSession {
                 if (state == CallState.WAITING) endCall("Bluetooth error: ${e.message}")
             }
         }, "bt-listen").start()
+    }
+
+    /** Always-ready: listen on Wi-Fi AND Bluetooth together; whichever phone calls first gets the ring. */
+    fun hostReady(ctx: Context) {
+        hostWifi(ctx)
+        startBtListener(ctx)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun startBtListener(ctx: Context) {
+        val c = ctx.applicationContext
+        if (android.os.Build.VERSION.SDK_INT >= 31 &&
+            c.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val ad = (c.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter ?: return
+        if (!ad.isEnabled) return
+        synchronized(this) { if (listener != null || state != CallState.WAITING) return }
+        Thread({
+            var ss: BluetoothServerSocket? = null
+            try {
+                ss = ad.listenUsingRfcommWithServiceRecord("BMS Call", BT_UUID)
+                var go = false
+                synchronized(this) { if (state == CallState.WAITING && listener == null) { listener = ss; go = true } }
+                if (!go) { ss.close(); return@Thread }
+                val s = ss.accept()
+                try { ss.close() } catch (_: Exception) {}
+                val t = BtTransport(events, s, true)
+                var ok = false
+                synchronized(this) {
+                    if (state == CallState.WAITING) {
+                        listener = null
+                        val old = transport; val r = responder
+                        transport = t; responder = null
+                        link = CallLink.BLUETOOTH
+                        ok = true
+                        try { old?.close() } catch (_: Exception) {}
+                        try { r?.stop() } catch (_: Exception) {}
+                    }
+                }
+                if (ok) t.start() else try { s.close() } catch (_: Exception) {}
+            } catch (e: Exception) {
+                synchronized(this) { if (listener === ss) listener = null }
+            }
+        }, "bt-ready").start()
     }
 
     // ───── calling someone ─────

@@ -46,6 +46,15 @@ class CallService : Service() {
     private val h = Handler(Looper.getMainLooper())
     private var ring: Ringtone? = null
     private var stopTask: Runnable? = null
+    // Bluetooth may be switched on later: keep trying to listen while ready and waiting
+    private val btCheck = object : Runnable {
+        override fun run() {
+            if (isReady(applicationContext)) {
+                if (CallSession.state == CallState.WAITING) CallSession.startBtListener(applicationContext)
+                h.postDelayed(this, 20000)
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -70,7 +79,8 @@ class CallService : Service() {
         when (action) {
             A_READY -> {
                 setReady(ctx, true)
-                if (CallSession.state == CallState.IDLE || CallSession.state == CallState.ENDED) CallSession.hostWifi(ctx)
+                if (CallSession.state == CallState.IDLE || CallSession.state == CallState.ENDED) CallSession.hostReady(ctx)
+                h.removeCallbacks(btCheck); h.postDelayed(btCheck, 20000)
             }
             A_READY_OFF -> {
                 setReady(ctx, false)
@@ -103,7 +113,7 @@ class CallService : Service() {
             val t = Runnable {
                 if (isReady(applicationContext)) {
                     // back to waiting automatically, like a phone returning to standby
-                    CallSession.hostWifi(applicationContext)
+                    CallSession.hostReady(applicationContext)
                 } else { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
             }
             stopTask = t
@@ -123,7 +133,7 @@ class CallService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val ringing = s == CallState.INCOMING
         val title = when (s) {
-            CallState.WAITING -> if (CallSession.link == CallLink.WIFI && isReady(this)) "Ready for Wi-Fi calls" else "Waiting for a call"
+            CallState.WAITING -> if (isReady(this)) "Ready for calls" else "Waiting for a call"
             CallState.CALLING -> "Calling…"
             CallState.INCOMING -> "Incoming call"
             CallState.CONNECTED -> "In a call"
@@ -163,6 +173,7 @@ class CallService : Service() {
     }
 
     override fun onDestroy() {
+        h.removeCallbacks(btCheck)
         CallSession.onChange = null
         CallSession.shutdown()
         stopRing()

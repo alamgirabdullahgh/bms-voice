@@ -76,7 +76,7 @@ class CallActivity : Activity() {
         root.addView(content)
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.parseColor("#101418")); addView(root) })
         if (link == CallLink.BLUETOOTH) withPerms(true) { renderedKey = "" }
-        else if (CallService.isReady(this) && need(false).isEmpty()) CallService.startReady(this)
+        if (CallService.isReady(this) && need(true).isEmpty()) CallService.startReady(this)
     }
 
     override fun onResume() { super.onResume(); handler.post(ticker) }
@@ -138,14 +138,14 @@ class CallActivity : Activity() {
         when (CallSession.state) {
             CallState.IDLE, CallState.ENDED -> renderIdle()
             CallState.WAITING -> {
-                add(label(if (CallSession.link == CallLink.WIFI && CallService.isReady(this)) "Ready for calls" else "Waiting for a call…", 22f, bold = true), top = 30)
+                add(label(if (CallService.isReady(this)) "Ready for calls" else "Waiting for a call…", 22f, bold = true), top = 30)
                 if (CallSession.link == CallLink.WIFI) {
                     val ips = WifiDiscovery.localIps()
                     add(label(if (ips.isEmpty()) "Connect to Wi-Fi (or turn on hotspot) first" else "This phone: " + ips.joinToString(", "), 15f, Color.parseColor("#F5B942")))
                     add(label("The other phone can find this one automatically, or enter this address.", 12f, grey))
                 } else add(label("Keep this screen open. On the other phone: Bluetooth Call > pick this phone.", 13f, grey))
-                if (CallSession.link == CallLink.WIFI && CallService.isReady(this)) {
-                    add(label("Ready: this phone will ring when someone calls. You can close the app.", 13f, grey), top = 6)
+                if (CallService.isReady(this)) {
+                    add(label("Ready: rings on Wi-Fi and Bluetooth calls. You can close the app.", 13f, grey), top = 6)
                     add(button("Turn off ready mode", "#D64545") { startSvc(CallService.A_READY_OFF) }, 56, 26)
                 } else add(button("Cancel", "#D64545") { CallSession.hangup() }, 56, 26)
             }
@@ -185,7 +185,7 @@ class CallActivity : Activity() {
     private fun idleWifi() {
         add(label("Receive a call", 16f, bold = true), top = 22)
         add(label("Just stay connected to Wi-Fi (or hotspot). This phone rings when someone calls, like a SIM call.", 12f, grey), top = 4)
-        add(button("Turn on: ready for Wi-Fi calls", "#1FA971") { withPerms(false) { startSvc(CallService.A_READY) } }, 56, 8)
+        add(button("Turn on: ready for calls (Wi-Fi + Bluetooth)", "#1FA971") { withPerms(true) { startSvc(CallService.A_READY) } }, 56, 8)
         val ips = WifiDiscovery.localIps()
         add(label(if (ips.isEmpty()) "Not on Wi-Fi yet: connect to Wi-Fi or turn on hotspot." else "This phone: " + ips.joinToString(", "), 12f, grey), top = 4)
 
@@ -226,7 +226,8 @@ class CallActivity : Activity() {
     @SuppressLint("MissingPermission")
     private fun idleBt() {
         add(label("Receive a call", 16f, bold = true), top = 22)
-        add(button("Wait for a call", "#1FA971") { withPerms(true) { startSvc(CallService.A_HOST_BT) } }, 56, 8)
+        add(label("Keep Bluetooth on and phones paired. This phone rings when a paired BMS phone calls.", 12f, grey), top = 4)
+        add(button("Turn on: ready for calls", "#1FA971") { withPerms(true) { startSvc(CallService.A_READY) } }, 56, 8)
         add(label("Pair the two phones first in Bluetooth settings.", 12f, grey), top = 4)
 
         add(label("Call a paired phone", 16f, bold = true), top = 24)
