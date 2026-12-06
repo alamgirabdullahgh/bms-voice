@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.Ringtone
@@ -25,11 +26,21 @@ class CallService : Service() {
         const val A_ANSWER = "com.alamgir.bmsclearvoice.ANSWER"
         const val A_DECLINE = "com.alamgir.bmsclearvoice.DECLINE"
         const val A_HANGUP = "com.alamgir.bmsclearvoice.HANGUP"
+        const val A_READY = "com.alamgir.bmsclearvoice.READY"
+        const val A_READY_OFF = "com.alamgir.bmsclearvoice.READY_OFF"
         const val X_ADDR = "addr"
         const val X_NAME = "name"
         private const val CH = "bms_call"
         private const val CH_RING = "bms_call_ring"
         private const val NOTIF = 2
+
+        fun isReady(c: Context): Boolean = c.getSharedPreferences("bms_call", Context.MODE_PRIVATE).getBoolean("wifi_ready", true)
+        fun setReady(c: Context, v: Boolean) { c.getSharedPreferences("bms_call", Context.MODE_PRIVATE).edit().putBoolean("wifi_ready", v).apply() }
+
+        /** Always-ready mode: phone listens for Wi-Fi calls in the background, no "Wait for a call" needed. */
+        fun startReady(c: Context) {
+            try { c.startForegroundService(Intent(c, CallService::class.java).setAction(A_READY)) } catch (_: Exception) {}
+        }
     }
 
     private val h = Handler(Looper.getMainLooper())
@@ -40,7 +51,7 @@ class CallService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
-        val starting = action == A_HOST_WIFI || action == A_HOST_BT || action == A_CALL_WIFI || action == A_CALL_BT
+        val starting = action == A_HOST_WIFI || action == A_HOST_BT || action == A_CALL_WIFI || action == A_CALL_BT || action == A_READY
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CH, "BMS call", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_RING, "BMS incoming call", NotificationManager.IMPORTANCE_HIGH))
@@ -48,17 +59,33 @@ class CallService : Service() {
         stopTask = null
         if (starting) {
             val n = buildNotif()
-            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-            else startForeground(NOTIF, n)
+            try {
+                if (action == A_READY && Build.VERSION.SDK_INT >= 34) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                else if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                else startForeground(NOTIF, n)
+            } catch (_: Exception) { stopSelf(); return START_NOT_STICKY }
         }
         CallSession.onChange = { h.post { onState() } }
         val ctx = applicationContext
         when (action) {
+            A_READY -> {
+                setReady(ctx, true)
+                if (CallSession.state == CallState.IDLE || CallSession.state == CallState.ENDED) CallSession.hostWifi(ctx)
+            }
+            A_READY_OFF -> {
+                setReady(ctx, false)
+                if (CallSession.state == CallState.WAITING && CallSession.link == CallLink.WIFI) CallSession.endCall("Stopped")
+                else if (CallSession.state == CallState.IDLE || CallSession.state == CallState.ENDED) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+            }
             A_HOST_WIFI -> CallSession.hostWifi(ctx)
             A_HOST_BT -> CallSession.hostBt(ctx)
             A_CALL_WIFI -> CallSession.callWifi(ctx, intent?.getStringExtra(X_ADDR) ?: "")
             A_CALL_BT -> CallSession.callBt(ctx, intent?.getStringExtra(X_ADDR) ?: "", intent?.getStringExtra(X_NAME) ?: "")
-            A_ANSWER -> CallSession.answer()
+            A_ANSWER -> {
+                // always-ready mode started with a non-microphone type: switch to microphone now that the person acted
+                if (Build.VERSION.SDK_INT >= 29) try { startForeground(NOTIF, buildNotif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) } catch (_: Exception) {}
+                CallSession.answer()
+            }
             A_DECLINE -> CallSession.decline()
             A_HANGUP -> CallSession.hangup()
         }
@@ -73,7 +100,12 @@ class CallService : Service() {
         stopTask?.let { h.removeCallbacks(it) }
         stopTask = null
         if (s == CallState.ENDED || s == CallState.IDLE) {
-            val t = Runnable { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+            val t = Runnable {
+                if (isReady(applicationContext)) {
+                    // back to waiting automatically, like a phone returning to standby
+                    CallSession.hostWifi(applicationContext)
+                } else { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+            }
             stopTask = t
             h.postDelayed(t, 2500)
         }
@@ -91,7 +123,7 @@ class CallService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val ringing = s == CallState.INCOMING
         val title = when (s) {
-            CallState.WAITING -> "Waiting for a call"
+            CallState.WAITING -> if (CallSession.link == CallLink.WIFI && isReady(this)) "Ready for Wi-Fi calls" else "Waiting for a call"
             CallState.CALLING -> "Calling…"
             CallState.INCOMING -> "Incoming call"
             CallState.CONNECTED -> "In a call"
@@ -105,6 +137,8 @@ class CallService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
         if (ringing) {
+            b.setCategory(Notification.CATEGORY_CALL)
+            b.setFullScreenIntent(open, true)
             b.addAction(android.R.drawable.ic_menu_call, "Answer", act(1, A_ANSWER))
             b.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline", act(2, A_DECLINE))
         } else if (s != CallState.ENDED && s != CallState.IDLE) {

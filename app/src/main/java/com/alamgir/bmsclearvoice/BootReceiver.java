@@ -10,5 +10,7 @@ public class BootReceiver extends BroadcastReceiver {
     public void onReceive(Context c, Intent i) {
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) BgUpdater.afterUpdate(c);
         BgUpdater.schedule(c);
+        // Wi-Fi calls: stay ready after reboot/update (best effort; Android may refuse a background start)
+        try { if (CallService.Companion.isReady(c)) CallService.Companion.startReady(c); } catch (Throwable ignored) {}
     }
 }

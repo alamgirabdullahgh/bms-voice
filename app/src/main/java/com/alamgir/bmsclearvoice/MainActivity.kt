@@ -72,6 +72,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+        // Wi-Fi calls: be ready to receive without pressing anything (needs mic permission once)
+        if (CallService.isReady(this) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            && CallSession.state != CallState.CONNECTED) CallService.startReady(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
