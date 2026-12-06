@@ -165,8 +165,8 @@ class CallActivity : Activity() {
                 levelBar = pb
                 add(pb, top = 14)
                 add(label("Your voice level", 11f, grey), top = 2)
-                add(button(if (CallSession.muted) "Unmute" else "Mute", if (CallSession.muted) "#F5B942" else "#26303A") { CallSession.setMuted(!CallSession.muted) }, 52, 22)
-                add(button(if (CallSession.speaker) "Speaker: ON" else "Speaker: OFF", if (CallSession.speaker) "#2D7FF9" else "#26303A") { CallSession.setSpeaker(!CallSession.speaker) }, 52, 10)
+                add(button(if (CallSession.muted) "Unmute" else "Mute", if (CallSession.muted) "#F5B942" else "#26303A") { CallSession.changeMuted(!CallSession.muted) }, 52, 22)
+                add(button(if (CallSession.speaker) "Speaker: ON" else "Speaker: OFF", if (CallSession.speaker) "#2D7FF9" else "#26303A") { CallSession.changeSpeaker(!CallSession.speaker) }, 52, 10)
                 add(button("Hang up", "#D64545") { CallSession.hangup() }, 60, 20)
             }
         }

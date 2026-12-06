@@ -211,6 +211,6 @@ object CallSession {
 
     fun shutdown() = endCall("Stopped")
 
-    fun setMuted(v: Boolean) { muted = v; engine?.muted = v; onChange?.invoke() }
-    fun setSpeaker(v: Boolean) { speaker = v; engine?.setSpeaker(v); onChange?.invoke() }
+    fun changeMuted(v: Boolean) { muted = v; engine?.muted = v; onChange?.invoke() }
+    fun changeSpeaker(v: Boolean) { speaker = v; engine?.setSpeaker(v); onChange?.invoke() }
 }
