@@ -5,7 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.Ringtone
@@ -26,12 +29,15 @@ class CallService : Service() {
         const val A_ANSWER = "com.alamgir.bmsclearvoice.ANSWER"
         const val A_DECLINE = "com.alamgir.bmsclearvoice.DECLINE"
         const val A_HANGUP = "com.alamgir.bmsclearvoice.HANGUP"
+        const val A_ARM_WIFI = "com.alamgir.bmsclearvoice.ARM_WIFI"
+        const val A_ARM_BT = "com.alamgir.bmsclearvoice.ARM_BT"
         const val A_READY = "com.alamgir.bmsclearvoice.READY"
         const val A_READY_OFF = "com.alamgir.bmsclearvoice.READY_OFF"
         const val X_ADDR = "addr"
         const val X_NAME = "name"
         private const val CH = "bms_call"
         private const val CH_RING = "bms_call_ring"
+        private const val CH_OUT = "bms_call_out"
         private const val NOTIF = 2
 
         fun isReady(c: Context): Boolean = true
@@ -61,10 +67,11 @@ class CallService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
-        val starting = action == A_HOST_WIFI || action == A_HOST_BT || action == A_CALL_WIFI || action == A_CALL_BT || action == A_READY
+        val starting = action == A_HOST_WIFI || action == A_HOST_BT || action == A_CALL_WIFI || action == A_CALL_BT || action == A_READY || action == A_ARM_WIFI || action == A_ARM_BT
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CH, "BMS call", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_RING, "BMS incoming call", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CH_OUT, "BMS outgoing call", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); enableVibration(false) })
         stopTask?.let { h.removeCallbacks(it) }
         stopTask = null
         if (starting) {
@@ -78,11 +85,9 @@ class CallService : Service() {
         CallSession.onChange = { h.post { onState() } }
         val ctx = applicationContext
         when (action) {
-            A_READY -> {
-                if (p2p == null) { val w = WifiDirect(ctx, null, null); p2p = w; w.start(45000) }
-                if (CallSession.state == CallState.IDLE || CallSession.state == CallState.ENDED) CallSession.hostReady(ctx)
-                h.removeCallbacks(btCheck); h.postDelayed(btCheck, 20000)
-            }
+            A_READY -> readyStart(ctx)
+            A_ARM_WIFI -> { readyStart(ctx); armWifi(ctx) }
+            A_ARM_BT -> { readyStart(ctx); armBt() }
             A_READY_OFF -> {
                 setReady(ctx, false)
                 if (CallSession.state == CallState.WAITING && CallSession.link == CallLink.WIFI) CallSession.endCall("Stopped")
@@ -103,11 +108,71 @@ class CallService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun readyStart(ctx: Context) {
+        if (p2p == null) { val w = WifiDirect(ctx, null, null); p2p = w; w.start(45000) }
+        if (CallSession.state == CallState.IDLE || CallSession.state == CallState.ENDED) CallSession.hostReady(ctx)
+        h.removeCallbacks(btCheck); h.postDelayed(btCheck, 20000)
+    }
+
+    // ───── "pick a phone in the phone's own Bluetooth / Wi-Fi page" -> the call starts ─────
+    @Volatile private var armGen = 0
+    private var armRx: BroadcastReceiver? = null
+    private val armStop = Runnable { disarm() }
+
+    private fun disarm() {
+        armGen++
+        h.removeCallbacks(armStop)
+        armRx?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
+        armRx = null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun armBt() {
+        disarm()
+        val rx = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                val d = i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
+                val ok = i.action == BluetoothDevice.ACTION_ACL_CONNECTED ||
+                    (i.action == BluetoothDevice.ACTION_BOND_STATE_CHANGED && i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1) == BluetoothDevice.BOND_BONDED)
+                if (!ok || CallSession.state != CallState.WAITING) return
+                disarm()
+                val n = try { d.name ?: d.address } catch (_: Exception) { d.address }
+                CallSession.callBt(applicationContext, d.address, n)
+            }
+        }
+        val f = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        }
+        try { registerReceiver(rx, f); armRx = rx } catch (_: Exception) { return }
+        h.postDelayed(armStop, 180000)
+    }
+
+    private fun armWifi(ctx: Context) {
+        disarm()
+        val gen = armGen
+        val end = System.currentTimeMillis() + 180000
+        Thread({
+            while (armGen == gen && System.currentTimeMillis() < end && CallSession.state == CallState.WAITING) {
+                val r = WifiDiscovery.find()
+                if (r.isNotEmpty() && armGen == gen) {
+                    h.post { if (armGen == gen && CallSession.state == CallState.WAITING) { armGen++; CallSession.callWifi(ctx, r[0].first) } }
+                    return@Thread
+                }
+                try { Thread.sleep(1500) } catch (_: Exception) {}
+            }
+        }, "wifi-arm").also { it.isDaemon = true }.start()
+    }
+
     private fun onState() {
         val s = CallSession.state
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIF, buildNotif())
         if (s == CallState.INCOMING) startRing() else stopRing()
+        if (s == CallState.CALLING || s == CallState.INCOMING) {
+            try { startActivity(Intent(this, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("link", if (CallSession.link == CallLink.BLUETOOTH) "bt" else "wifi")) } catch (_: Exception) {}
+        }
         stopTask?.let { h.removeCallbacks(it) }
         stopTask = null
         if (s == CallState.ENDED || s == CallState.IDLE) {
@@ -141,12 +206,13 @@ class CallService : Service() {
             CallState.ENDED -> "Call ended"
             CallState.IDLE -> "BMS call"
         }
-        val b = Notification.Builder(this, if (ringing) CH_RING else CH)
+        val b = Notification.Builder(this, if (ringing) CH_RING else if (s == CallState.CALLING) CH_OUT else CH)
             .setSmallIcon(android.R.drawable.ic_menu_call)
             .setContentTitle(title)
             .setContentText(if (CallSession.peerName.isNotBlank()) CallSession.peerName else CallSession.info)
             .setContentIntent(open)
             .setOngoing(true)
+        if (s == CallState.CALLING) { b.setCategory(Notification.CATEGORY_CALL); b.setFullScreenIntent(open, true) }
         if (ringing) {
             b.setCategory(Notification.CATEGORY_CALL)
             b.setFullScreenIntent(open, true)
@@ -174,6 +240,7 @@ class CallService : Service() {
     }
 
     override fun onDestroy() {
+        disarm()
         h.removeCallbacks(btCheck)
         try { p2p?.stop() } catch (_: Exception) {}
         CallSession.onChange = null

@@ -137,7 +137,7 @@ class MainActivity : Activity() {
         fun callBtn(label: String, linkName: String) = Button(this).apply {
             text = label; textSize = 15f; setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#2D7FF9"))
-            setOnClickListener { startActivity(Intent(this@MainActivity, CallActivity::class.java).putExtra("link", linkName)) }
+            setOnClickListener { armCall(linkName) }
         }
         callRow.addView(callBtn("Bluetooth Call", "bt"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(6) })
         callRow.addView(callBtn("Wi-Fi Call", "wifi"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(6) })
@@ -208,8 +208,36 @@ class MainActivity : Activity() {
         }
     }
 
+    private var pendingArm: String? = null
+
+    /** Opens the phone's own Bluetooth / Wi-Fi page. Choosing a phone there starts the call; Back returns here. */
+    private fun armCall(link: String) {
+        val need = ArrayList<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.BLUETOOTH_CONNECT)
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (need.isNotEmpty()) { pendingArm = link; requestPermissions(need.toTypedArray(), 77); return }
+        doArm(link)
+    }
+
+    private fun doArm(link: String) {
+        try {
+            startForegroundService(Intent(this, CallService::class.java)
+                .setAction(if (link == "bt") CallService.A_ARM_BT else CallService.A_ARM_WIFI))
+        } catch (_: Exception) {}
+        try {
+            startActivity(Intent(if (link == "bt") android.provider.Settings.ACTION_BLUETOOTH_SETTINGS else android.provider.Settings.ACTION_WIFI_SETTINGS))
+        } catch (_: Exception) {}
+    }
+
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, perms, results)
+        if (code == 77) {
+            val l = pendingArm; pendingArm = null
+            if (l != null && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) doArm(l)
+            else Toast.makeText(this, "Microphone permission is required", Toast.LENGTH_LONG).show()
+            return
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) doStart()
         else Toast.makeText(this, "Microphone permission is required", Toast.LENGTH_LONG).show()
     }

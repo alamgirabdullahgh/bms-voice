@@ -88,10 +88,6 @@ class CallActivity : Activity() {
         root.addView(content)
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.parseColor("#101418")); addView(root) })
         withPerms(link == CallLink.BLUETOOTH) { begin() }
-        // Wi-Fi Call: go straight to the phone's own Wi-Fi page (connect to a network or a phone's hotspot there), then come back here
-        if (link == CallLink.WIFI && savedInstanceState == null) {
-            try { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) } catch (_: Exception) {}
-        }
     }
 
     /** This phone always listens for calls; opening the screen just starts looking for nearby phones. */
@@ -117,6 +113,7 @@ class CallActivity : Activity() {
     @Suppress("DEPRECATION")
     @SuppressLint("MissingPermission")
     private fun startScan() {
+        if (CallSession.state != CallState.WAITING && CallSession.state != CallState.IDLE && CallSession.state != CallState.ENDED) return
         if (link == CallLink.BLUETOOTH) {
             val ad = (getSystemService(BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter ?: return
             if (!ad.isEnabled || btRx != null) return
