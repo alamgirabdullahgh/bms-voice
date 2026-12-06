@@ -129,6 +129,17 @@ class MainActivity : Activity() {
         tip = text("", 12f, Color.parseColor("#8A99A8")).apply { setPadding(0, dp(14), 0, 0) }
         root.addView(tip)
 
+        root.addView(text("Talk to another phone", 14f, Color.parseColor("#8A99A8")).apply { setPadding(0, dp(26), 0, dp(6)) })
+        val callRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun callBtn(label: String, linkName: String) = Button(this).apply {
+            text = label; textSize = 15f; setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#2D7FF9"))
+            setOnClickListener { startActivity(Intent(this@MainActivity, CallActivity::class.java).putExtra("link", linkName)) }
+        }
+        callRow.addView(callBtn("Bluetooth Call", "bt"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(6) })
+        callRow.addView(callBtn("Wi-Fi Call", "wifi"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(6) })
+        root.addView(callRow)
+
         updBtn = Button(this).apply {
             textSize = 16f; setTextColor(Color.WHITE); visibility = View.GONE
             setBackgroundColor(Color.parseColor("#2D7FF9"))
