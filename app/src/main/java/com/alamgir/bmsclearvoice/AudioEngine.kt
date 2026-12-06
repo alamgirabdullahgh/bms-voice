@@ -114,8 +114,8 @@ class AudioEngine(private val context: Context) {
             }
             target?.let { track.setPreferredDevice(it) }
 
-            // Push the system music volume to max, then add extra gain on top of it
-            try { am.setStreamVolume(AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0) } catch (_: Exception) {}
+            // The phone's own music volume is never touched: whatever the volume buttons are set to stays
+            // (starting/stopping must not jump it to max). The slider's gain is applied on top of that level.
             try { le = LoudnessEnhancer(track.audioSessionId).also { it.enabled = true } } catch (_: Exception) {}
             var leGainMb = Int.MIN_VALUE
 

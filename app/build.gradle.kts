@@ -21,9 +21,9 @@ android {
     signingConfigs {
         create("fixed") {
             storeFile = file("dr.keystore")
-            storePassword = System.getenv("KS_PASS") ?: ""
-            keyAlias = System.getenv("KEY_ALIAS") ?: ""
-            keyPassword = System.getenv("KEY_PASS") ?: ""
+            storePassword = "REMOVED"
+            keyAlias = "dailyruqyah"
+            keyPassword = "REMOVED"
         }
     }
     buildTypes {
