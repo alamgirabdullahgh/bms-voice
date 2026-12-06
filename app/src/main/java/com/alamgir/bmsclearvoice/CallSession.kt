@@ -115,7 +115,7 @@ object CallSession {
         begin(CallLink.BLUETOOTH, CallState.WAITING, "Waiting for a call", "")
         Thread({
             try {
-                val ss = ad.listenUsingRfcommWithServiceRecord("BMS Call", BT_UUID)
+                val ss = ad.listenUsingInsecureRfcommWithServiceRecord("BMS Call", BT_UUID)
                 synchronized(this) { listener = ss }
                 val s = ss.accept()
                 try { ss.close() } catch (_: Exception) {}
@@ -145,7 +145,7 @@ object CallSession {
         Thread({
             var ss: BluetoothServerSocket? = null
             try {
-                ss = ad.listenUsingRfcommWithServiceRecord("BMS Call", BT_UUID)
+                ss = ad.listenUsingInsecureRfcommWithServiceRecord("BMS Call", BT_UUID)
                 var go = false
                 synchronized(this) { if (state == CallState.WAITING && listener == null) { listener = ss; go = true } }
                 if (!go) { ss.close(); return@Thread }
@@ -201,7 +201,7 @@ object CallSession {
             try {
                 ad.cancelDiscovery()
                 val dev = ad.getRemoteDevice(address)
-                val s = dev.createRfcommSocketToServiceRecord(BT_UUID)
+                val s = dev.createInsecureRfcommSocketToServiceRecord(BT_UUID)
                 s.connect()
                 var stale = false
                 synchronized(this) {

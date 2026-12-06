@@ -34,7 +34,7 @@ class CallService : Service() {
         private const val CH_RING = "bms_call_ring"
         private const val NOTIF = 2
 
-        fun isReady(c: Context): Boolean = c.getSharedPreferences("bms_call", Context.MODE_PRIVATE).getBoolean("wifi_ready", true)
+        fun isReady(c: Context): Boolean = true
         fun setReady(c: Context, v: Boolean) { c.getSharedPreferences("bms_call", Context.MODE_PRIVATE).edit().putBoolean("wifi_ready", v).apply() }
 
         /** Always-ready mode: phone listens for Wi-Fi calls in the background, no "Wait for a call" needed. */
@@ -46,6 +46,7 @@ class CallService : Service() {
     private val h = Handler(Looper.getMainLooper())
     private var ring: Ringtone? = null
     private var stopTask: Runnable? = null
+    private var p2p: WifiDirect? = null
     // Bluetooth may be switched on later: keep trying to listen while ready and waiting
     private val btCheck = object : Runnable {
         override fun run() {
@@ -78,7 +79,7 @@ class CallService : Service() {
         val ctx = applicationContext
         when (action) {
             A_READY -> {
-                setReady(ctx, true)
+                if (p2p == null) { val w = WifiDirect(ctx, null, null); p2p = w; w.start(45000) }
                 if (CallSession.state == CallState.IDLE || CallSession.state == CallState.ENDED) CallSession.hostReady(ctx)
                 h.removeCallbacks(btCheck); h.postDelayed(btCheck, 20000)
             }
@@ -174,6 +175,7 @@ class CallService : Service() {
 
     override fun onDestroy() {
         h.removeCallbacks(btCheck)
+        try { p2p?.stop() } catch (_: Exception) {}
         CallSession.onChange = null
         CallSession.shutdown()
         stopRing()

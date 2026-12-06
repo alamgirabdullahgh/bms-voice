@@ -3,7 +3,14 @@ package com.alamgir.bmsclearvoice
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.net.wifi.p2p.WifiP2pDevice
+import android.net.wifi.p2p.WifiP2pInfo
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -36,7 +43,12 @@ class CallActivity : Activity() {
     private var pending: (() -> Unit)? = null
     private var found: List<Pair<String, String>> = emptyList()
     private var finding = false
-    private var ipText = ""
+    private val btFound = LinkedHashMap<String, String>()
+    private var btRx: BroadcastReceiver? = null
+    private var btScanning = false
+    private var p2pPeers: List<WifiP2pDevice> = emptyList()
+    private var direct: WifiDirect? = null
+    private var dialing: String? = null
 
     private val ticker = object : Runnable {
         override fun run() { tick(); handler.postDelayed(this, 250) }
@@ -75,21 +87,117 @@ class CallActivity : Activity() {
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(content)
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.parseColor("#101418")); addView(root) })
-        if (link == CallLink.BLUETOOTH) withPerms(true) { renderedKey = "" }
-        if (CallService.isReady(this) && need(true).isEmpty()) CallService.startReady(this)
+        withPerms(link == CallLink.BLUETOOTH) { begin() }
     }
 
-    override fun onResume() { super.onResume(); handler.post(ticker) }
-    override fun onPause() { handler.removeCallbacks(ticker); super.onPause() }
+    /** This phone always listens for calls; opening the screen just starts looking for nearby phones. */
+    private fun begin() {
+        CallService.startReady(this)
+        startScan()
+        renderedKey = ""
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.post(ticker)
+        if (need(link == CallLink.BLUETOOTH).isEmpty()) startScan()
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(ticker)
+        stopScan()
+        super.onPause()
+    }
+
+    // ───── looking for nearby phones (the phone's own Bluetooth / Wi-Fi Direct scan) ─────
+    @Suppress("DEPRECATION")
+    @SuppressLint("MissingPermission")
+    private fun startScan() {
+        if (link == CallLink.BLUETOOTH) {
+            val ad = (getSystemService(BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter ?: return
+            if (!ad.isEnabled || btRx != null) return
+            try { for (d in ad.bondedDevices) btFound[d.address] = d.name ?: d.address } catch (_: Exception) {}
+            val rx = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) {
+                    if (i.action == BluetoothDevice.ACTION_FOUND) {
+                        val d = i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
+                        val n = i.getStringExtra(BluetoothDevice.EXTRA_NAME) ?: try { d.name } catch (_: Exception) { null }
+                        if (n != null || !btFound.containsKey(d.address)) btFound[d.address] = n ?: d.address
+                    } else if (i.action == BluetoothAdapter.ACTION_DISCOVERY_FINISHED) btScanning = false
+                    renderedKey = ""
+                }
+            }
+            val f = IntentFilter().apply { addAction(BluetoothDevice.ACTION_FOUND); addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED) }
+            try { registerReceiver(rx, f); btRx = rx } catch (_: Exception) { return }
+            try { btScanning = ad.startDiscovery() } catch (_: Exception) {}
+        } else {
+            if (direct == null) {
+                val w = WifiDirect(this, { l -> handler.post { p2pPeers = l; renderedKey = "" } }, { info -> handler.post { onGroup(info) } })
+                direct = w
+                w.start(30000)
+            }
+            if (!finding) {
+                finding = true
+                Thread {
+                    val r = WifiDiscovery.find()
+                    handler.post { found = r; finding = false; renderedKey = "" }
+                }.start()
+            }
+        }
+        renderedKey = ""
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopScan() {
+        btRx?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
+        btRx = null
+        if (btScanning) { try { (getSystemService(BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.cancelDiscovery() } catch (_: Exception) {} }
+        btScanning = false
+        try { direct?.stop() } catch (_: Exception) {}
+        direct = null
+    }
+
+    private fun rescan() {
+        stopScan()
+        btFound.clear(); p2pPeers = emptyList(); found = emptyList()
+        startScan()
+    }
+
+    /** Wi-Fi Direct connected: call the phone we picked. */
+    private fun onGroup(info: WifiP2pInfo) {
+        val name = dialing ?: return
+        dialing = null
+        if (!info.isGroupOwner) {
+            val ip = info.groupOwnerAddress?.hostAddress ?: return
+            startSvc(CallService.A_CALL_WIFI, ip, name)
+        } else {
+            Thread {
+                var ip: String? = null
+                for (k in 0 until 10) {
+                    ip = WifiDiscovery.find().firstOrNull()?.first
+                    if (ip != null) break
+                    try { Thread.sleep(500) } catch (_: Exception) {}
+                }
+                handler.post {
+                    if (ip != null) startSvc(CallService.A_CALL_WIFI, ip, name)
+                    else Toast.makeText(this, "Could not reach the other phone", Toast.LENGTH_LONG).show()
+                }
+            }.start()
+        }
+    }
 
     // ───── permissions ─────
     private fun need(bt: Boolean): List<String> {
         val l = ArrayList<String>()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) l.add(Manifest.permission.RECORD_AUDIO)
-        if (bt && Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
-            l.add(Manifest.permission.BLUETOOTH_CONNECT)
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-            l.add(Manifest.permission.POST_NOTIFICATIONS)
+        fun ask(p: String) { if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) l.add(p) }
+        if (bt) {
+            if (Build.VERSION.SDK_INT >= 31) { ask(Manifest.permission.BLUETOOTH_CONNECT); ask(Manifest.permission.BLUETOOTH_SCAN) }
+            else ask(Manifest.permission.ACCESS_FINE_LOCATION)
+        } else {
+            if (Build.VERSION.SDK_INT >= 33) ask(Manifest.permission.NEARBY_WIFI_DEVICES) else ask(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        if (Build.VERSION.SDK_INT >= 33) ask(Manifest.permission.POST_NOTIFICATIONS)
         return l
     }
 
@@ -122,7 +230,7 @@ class CallActivity : Activity() {
     private fun tick() {
         val s = CallSession.state
         val key = s.name + "|" + found.size + "|" + finding + "|" + CallSession.info + "|" + CallSession.muted +
-            "|" + CallSession.speaker + "|" + CallSession.peerName
+            "|" + CallSession.speaker + "|" + CallSession.peerName + "|" + btFound.size + "|" + btScanning + "|" + p2pPeers.size + "|" + dialing
         if (key != renderedKey) { renderedKey = key; render() }
         if (s == CallState.CONNECTED) {
             val sec = ((System.currentTimeMillis() - CallSession.connectedAt) / 1000).toInt()
@@ -136,19 +244,7 @@ class CallActivity : Activity() {
         timerView = null
         levelBar = null
         when (CallSession.state) {
-            CallState.IDLE, CallState.ENDED -> renderIdle()
-            CallState.WAITING -> {
-                add(label(if (CallService.isReady(this)) "Ready for calls" else "Waiting for a call…", 22f, bold = true), top = 30)
-                if (CallSession.link == CallLink.WIFI) {
-                    val ips = WifiDiscovery.localIps()
-                    add(label(if (ips.isEmpty()) "Connect to Wi-Fi (or turn on hotspot) first" else "This phone: " + ips.joinToString(", "), 15f, Color.parseColor("#F5B942")))
-                    add(label("The other phone can find this one automatically, or enter this address.", 12f, grey))
-                } else add(label("Keep this screen open. On the other phone: Bluetooth Call > pick this phone.", 13f, grey))
-                if (CallService.isReady(this)) {
-                    add(label("Ready: rings on Wi-Fi and Bluetooth calls. You can close the app.", 13f, grey), top = 6)
-                    add(button("Turn off ready mode", "#D64545") { startSvc(CallService.A_READY_OFF) }, 56, 26)
-                } else add(button("Cancel", "#D64545") { CallSession.hangup() }, 56, 26)
-            }
+            CallState.IDLE, CallState.ENDED, CallState.WAITING -> renderIdle()
             CallState.CALLING -> {
                 add(label("Calling " + CallSession.peerName + "…", 22f, bold = true), top = 30)
                 add(label("Waiting for the other person to answer", 13f, grey))
@@ -183,69 +279,48 @@ class CallActivity : Activity() {
     }
 
     private fun idleWifi() {
-        add(label("Receive a call", 16f, bold = true), top = 22)
-        add(label("Just stay connected to Wi-Fi (or hotspot). This phone rings when someone calls, like a SIM call.", 12f, grey), top = 4)
-        add(button("Turn on: ready for calls (Wi-Fi + Bluetooth)", "#1FA971") { withPerms(true) { startSvc(CallService.A_READY) } }, 56, 8)
-        val ips = WifiDiscovery.localIps()
-        add(label(if (ips.isEmpty()) "Not on Wi-Fi yet: connect to Wi-Fi or turn on hotspot." else "This phone: " + ips.joinToString(", "), 12f, grey), top = 4)
-
-        add(label("Call a phone", 16f, bold = true), top = 24)
-        add(button(if (finding) "Looking…" else "Find phones on this Wi-Fi", "#2D7FF9") {
-            if (!finding) {
-                finding = true; renderedKey = ""
-                Thread {
-                    val r = WifiDiscovery.find()
-                    handler.post { found = r; finding = false; renderedKey = "" }
-                }.start()
-            }
-        }, 52, 8)
+        add(label("Phones nearby", 16f, bold = true), top = 22)
+        add(label(if (dialing != null) "Connecting… the other phone may ask to accept once." else
+            "Tap a phone to call it. Both phones need BMS installed and Wi-Fi on.", 12f, grey), top = 4)
+        for (d in p2pPeers) {
+            val n = d.deviceName.ifBlank { d.deviceAddress }
+            add(button("Call $n", "#26303A") {
+                withPerms(false) {
+                    dialing = n; renderedKey = ""
+                    direct?.connect(d.deviceAddress) { ok ->
+                        handler.post { if (!ok) { dialing = null; Toast.makeText(this, "Could not connect to $n", Toast.LENGTH_LONG).show() }; renderedKey = "" }
+                    }
+                }
+            }, 52, 8)
+        }
         for ((ip, name) in found) {
-            add(button("Call $name  ($ip)", "#26303A") { withPerms(false) { startSvc(CallService.A_CALL_WIFI, ip, name) } }, 52, 8)
+            add(button("Call $name  (same Wi-Fi)", "#26303A") { withPerms(false) { startSvc(CallService.A_CALL_WIFI, ip, name) } }, 52, 8)
         }
-        if (!finding && found.isEmpty()) add(label("The other phone must be on \"Wait for a call\".", 12f, grey), top = 4)
-        add(label("Or type its address:", 12f, grey), top = 14)
-        val box = EditText(this).apply {
-            hint = "192.168.0.10"
-            setHintTextColor(grey); setTextColor(Color.WHITE)
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setText(ipText)
-            addTextChangedListener(object : TextWatcher {
-                override fun afterTextChanged(s: Editable?) { ipText = s?.toString() ?: "" }
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            })
-        }
-        add(box, top = 4)
-        add(button("Call", "#26303A") {
-            val ip = ipText.trim()
-            if (ip.isEmpty()) Toast.makeText(this, "Enter the other phone's address", Toast.LENGTH_SHORT).show()
-            else withPerms(false) { startSvc(CallService.A_CALL_WIFI, ip, ip) }
-        }, 52, 8)
+        if (p2pPeers.isEmpty() && found.isEmpty()) add(label(if (finding) "Looking for phones…" else "No phones found yet.", 13f, grey), top = 8)
+        add(button("Search again", "#2D7FF9") { rescan() }, 48, 14)
     }
 
     @SuppressLint("MissingPermission")
     private fun idleBt() {
-        add(label("Receive a call", 16f, bold = true), top = 22)
-        add(label("Keep Bluetooth on and phones paired. This phone rings when a paired BMS phone calls.", 12f, grey), top = 4)
-        add(button("Turn on: ready for calls", "#1FA971") { withPerms(true) { startSvc(CallService.A_READY) } }, 56, 8)
-        add(label("Pair the two phones first in Bluetooth settings.", 12f, grey), top = 4)
-
-        add(label("Call a paired phone", 16f, bold = true), top = 24)
+        add(label("Phones nearby", 16f, bold = true), top = 22)
         val btOk = Build.VERSION.SDK_INT < 31 || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         val ad = (getSystemService(BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
         if (ad == null) { add(label("This phone has no Bluetooth.", 13f, grey), top = 8); return }
         if (!btOk) {
-            add(label("Bluetooth permission is needed to list paired phones.", 13f, grey), top = 8)
-            add(button("Allow", "#2D7FF9") { withPerms(true) { renderedKey = "" } }, 48, 8)
+            add(label("Bluetooth permission is needed to find phones.", 13f, grey), top = 8)
+            add(button("Allow", "#2D7FF9") { withPerms(true) { begin() } }, 48, 8)
             return
         }
-        if (!ad.isEnabled) { add(label("Turn Bluetooth on first.", 13f, Color.parseColor("#F5B942")), top = 8); return }
-        val devs = try { ad.bondedDevices.toList() } catch (_: Exception) { emptyList() }
-        if (devs.isEmpty()) add(label("No paired phones yet.", 13f, grey), top = 8)
-        for (d in devs) {
-            val n = try { d.name ?: d.address } catch (_: Exception) { d.address }
-            add(button("Call $n", "#26303A") { withPerms(true) { startSvc(CallService.A_CALL_BT, d.address, n) } }, 52, 8)
+        if (!ad.isEnabled) {
+            add(label("Turn Bluetooth on first.", 13f, Color.parseColor("#F5B942")), top = 8)
+            add(button("Turn on Bluetooth", "#2D7FF9") { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }, 48, 8)
+            return
         }
-        add(button("Open Bluetooth settings", "#26303A") { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }, 44, 14)
+        add(label(if (btScanning) "Looking for phones…" else "Tap a phone to call it. Both phones need BMS installed.", 12f, grey), top = 4)
+        for ((addr, n) in btFound) {
+            add(button("Call $n", "#26303A") { withPerms(true) { startSvc(CallService.A_CALL_BT, addr, n) } }, 52, 8)
+        }
+        if (btFound.isEmpty() && !btScanning) add(label("No phones found yet.", 13f, grey), top = 8)
+        add(button("Search again", "#2D7FF9") { rescan() }, 48, 14)
     }
 }
