@@ -48,6 +48,8 @@ abstract class CallTransport(protected val ev: TransportEvents) {
 
     fun sendVideo(data: ByteArray) { if (data.size <= MAX_VIDEO) sendData(T_VIDEO, data) }
 
+    fun nextAudio(): ByteArray? = rx.poll(60, TimeUnit.MILLISECONDS)
+
     protected fun pushRx(f: ByteArray) {
         rx.offer(f)
         // too far behind (> 240 ms): drop the old frames so the voice does not lag
