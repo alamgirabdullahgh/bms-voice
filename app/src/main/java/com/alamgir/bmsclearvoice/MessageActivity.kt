@@ -161,6 +161,7 @@ class MessageActivity : Activity() {
 
     private fun call(video: Boolean) {
         val p = target() ?: return
+        if (p.address == Messages.SELF_ADDR) { toast("Calls need a second phone"); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
             return
