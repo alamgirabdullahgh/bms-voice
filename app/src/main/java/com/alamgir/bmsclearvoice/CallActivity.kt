@@ -283,6 +283,7 @@ class CallActivity : Activity() {
         if (key != renderedKey) { renderedKey = key; render() }
         if (s != CallState.CONNECTED) stopCamera()
         if (s == CallState.CONNECTED) {
+            if (CallSession.wantVideo) { CallSession.wantVideo = false; startCamera() }
             showCall()
             val sec = ((System.currentTimeMillis() - CallSession.connectedAt) / 1000).toInt()
             timerView?.text = String.format("%02d:%02d", sec / 60, sec % 60)

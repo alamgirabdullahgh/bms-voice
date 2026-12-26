@@ -1,161 +1,193 @@
 package com.alamgir.bmsclearvoice
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
-import android.media.MediaRecorder
-import android.net.Uri
-import android.provider.OpenableColumns
-import java.io.File
-import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.os.Build
+import android.graphics.Typeface
+import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.widget.Button
+import android.provider.OpenableColumns
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.alamgir.bmsclearvoice.Ui.avatar
+import com.alamgir.bmsclearvoice.Ui.dp
+import com.alamgir.bmsclearvoice.Ui.icon
+import com.alamgir.bmsclearvoice.Ui.text
+import java.io.File
 
-/** Pick a phone, read and send messages. No call is made. */
+/** One chat: header with call buttons, bubbles, message bar. */
 class MessageActivity : Activity() {
-    private class Peer(val name: String, val bt: Boolean, val address: String?)
-
+    private lateinit var peerName: String
+    private var current: Messages.Peer? = null
     private val h = Handler(Looper.getMainLooper())
-    private var current: Peer? = null
-    private lateinit var list: LinearLayout
-    private lateinit var title: TextView
     private lateinit var chat: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var status: TextView
     private lateinit var progress: TextView
-    private lateinit var voice: Button
+    private lateinit var input: EditText
+    private lateinit var voice: TextView
     private var recorder: MediaRecorder? = null
     private var voiceFile: File? = null
-    private var voicePeer: Peer? = null
-    private var shown = ""
-    private lateinit var input: EditText
+    private var voicePeer: Messages.Peer? = null
+    private var filePeer: Messages.Peer? = null
+    private var shown = -1L
     private val ticker = object : Runnable {
         override fun run() { show(); h.postDelayed(this, 700) }
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun label(s: String, sp: Float) = TextView(this).apply { text = s; textSize = sp; setTextColor(Color.WHITE) }
-    private fun button(s: String, color: String, onClick: () -> Unit) = Button(this).apply {
-        text = s; setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor(color))
-        setOnClickListener { onClick() }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(36), dp(22), dp(24))
+        peerName = intent.getStringExtra("peer") ?: run { finish(); return }
+        current = Messages.Peer(peerName, intent.getBooleanExtra("bt", false), intent.getStringExtra("address"))
+        Ui.lightBars(this)
+
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#F3EEE7")) }
+        val top = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Color.WHITE); setPadding(0, dp(8), dp(4), dp(8))
         }
-        root.addView(label("Message", 26f))
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(list)
-        root.addView(button("Search phones", "#2D7FF9") { search() })
-        title = label("Tap a phone above", 18f).apply { setPadding(0, dp(18), 0, dp(8)) }
-        root.addView(title)
-        chat = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(chat)
-        progress = label("", 13f)
+        top.addView(icon("←", 24f) { finish() })
+        top.addView(avatar(peerName, 40))
+        val who = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
+        who.addView(text(peerName, 18f).apply { maxLines = 1 })
+        status = text("", 12f, Ui.GREY)
+        who.addView(status)
+        top.addView(who, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(icon("📹", 20f) { call(true) })
+        top.addView(icon("📞", 20f) { call(false) })
+        top.addView(icon("⋮", 24f) { search() })
+        root.addView(top)
+
+        chat = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)) }
+        scroll = ScrollView(this).apply { addView(chat) }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        progress = text("", 12f, Ui.GREY).apply { setPadding(dp(16), 0, 0, 0) }
         root.addView(progress)
-        input = EditText(this).apply { hint = "Write a message"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
-        root.addView(input)
-        root.addView(button("Send", "#1FA971") { send() })
-        voice = button("Record voice message", "#26303A") { record() }
-        root.addView(voice)
-        root.addView(button("Send files", "#26303A") { pickFiles() })
-        root.addView(button("Send an app", "#26303A") { pickApp() })
-        setContentView(ScrollView(this).apply { setBackgroundColor(Color.parseColor("#101418")); addView(root) })
 
-        val need = ArrayList<String>()
-        if (Build.VERSION.SDK_INT >= 31) need.add(Manifest.permission.BLUETOOTH_CONNECT)
-        if (Build.VERSION.SDK_INT >= 33) need.add(Manifest.permission.POST_NOTIFICATIONS)
-        val missing = need.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isEmpty()) ready() else requestPermissions(missing.toTypedArray(), 1)
-        intent.getStringExtra("peer")?.let { current = Peer(it, false, null) }
-    }
-
-    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) = ready()
-
-    private fun ready() {
-        CallService.startReady(this)
+        val bar = LinearLayout(this).apply { gravity = Gravity.BOTTOM; setPadding(dp(8), dp(4), dp(8), dp(8)) }
+        val pill = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = Ui.round("#FFFFFF", dp(26).toFloat()) }
+        input = EditText(this).apply {
+            hint = "Message"; background = null; maxLines = 5; textSize = 17f
+            setTextColor(Color.BLACK); setHintTextColor(Color.parseColor(Ui.GREY))
+            setPadding(dp(18), dp(12), dp(4), dp(12))
+        }
+        pill.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        pill.addView(icon("📎", 20f) { attach() })
+        pill.addView(icon("📷", 20f) { pickFiles("image/*") })
+        bar.addView(pill, LinearLayout.LayoutParams(0, -2, 1f))
+        voice = icon("🎤", 20f, "#FFFFFF") {
+            if (recorder == null && input.text.toString().isNotBlank()) send() else record()
+        }.apply { background = Ui.round("#111B21", dp(26).toFloat()) }
+        bar.addView(voice, LinearLayout.LayoutParams(dp(50), dp(50)).apply { leftMargin = dp(8) })
+        input.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) { if (recorder == null) voice.text = if (s.isNullOrBlank()) "🎤" else "➤" }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        root.addView(bar)
+        setContentView(root)
         Messages.listen(this)
         search()
+    }
+
+    /** refresh the other phone's address */
+    private fun search() {
+        status.text = "searching…"
+        Thread {
+            val found = Messages.discover(applicationContext).firstOrNull { it.name == peerName }
+            h.post {
+                if (found != null) current = found
+                val c = current
+                status.text = if (c?.address == null) "not nearby · tap ⋮ to search again"
+                    else "nearby · " + if (c.bt) "Bluetooth" else "Wi-Fi"
+            }
+        }.start()
     }
 
     override fun onResume() { super.onResume(); h.post(ticker) }
     override fun onPause() { h.removeCallbacks(ticker); stopRecording(false); super.onPause() }
 
-    @SuppressLint("MissingPermission")
-    private fun search() {
-        list.removeAllViews()
-        list.addView(label("Searching…", 13f))
-        Thread {
-            val peers = ArrayList<Peer>()
-            for ((ip, name) in WifiDiscovery.find()) peers.add(Peer(name, false, ip))
-            try {
-                val ad = (getSystemService(BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
-                if (ad != null && ad.isEnabled) for (d in ad.bondedDevices) peers.add(Peer(d.name ?: d.address, true, d.address))
-            } catch (_: Exception) {}
-            h.post {
-                list.removeAllViews()
-                for (p in peers) add(p, if (p.bt) "Bluetooth" else "Wi-Fi")
-                for (n in Messages.peers(this)) if (peers.none { it.name == n }) add(Peer(n, false, null), "old messages")
-                if (list.childCount == 0) list.addView(label("No phones found. Use the same Wi-Fi/hotspot, or pair by Bluetooth.", 13f))
-                // a chat opened from a notification gets its address once the phone is found
-                current?.let { c -> if (c.address == null) peers.firstOrNull { it.name == c.name }?.let { current = it } }
-            }
-        }.start()
-    }
-
-    private fun add(p: Peer, how: String) {
-        list.addView(button("${p.name}  ($how)", "#26303A") { current = p; show() })
-    }
-
     private fun show() {
         progress.text = Messages.status
-        val p = current ?: return
-        title.text = p.name
-        val items = Messages.history(this, p.name)
-        val key = p.name + items.size + (items.lastOrNull()?.let { it.text + it.uri } ?: "")
+        val items = Messages.history(this, peerName)
+        val key = (items.lastOrNull()?.time ?: 0L) * 1000 + items.size
         if (key == shown) return
         shown = key
         chat.removeAllViews()
         for (m in items) {
-            val who = if (m.me) "Me" else p.name
+            val bubble = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.round(if (m.me) "#D9FDD3" else "#FFFFFF", dp(16).toFloat())
+                setPadding(dp(12), dp(8), dp(12), dp(6))
+            }
             val uri = m.uri
-            if (uri == null) chat.addView(label("$who: ${m.text}", 16f).apply { setPadding(0, dp(6), 0, dp(6)) })
-            else chat.addView(button("$who: ${m.text}  (tap to open)", "#1B3A4B") { open(Uri.parse(uri), m.mime) })
+            val body = text(if (uri == null) m.text else "📄 " + m.text, 16f).apply {
+                maxWidth = (resources.displayMetrics.widthPixels * 0.74).toInt()
+                if (uri != null) {
+                    setTypeface(null, Typeface.BOLD)
+                    setOnClickListener { HomeView.openFile(this@MessageActivity, Uri.parse(uri), m.mime) }
+                }
+            }
+            bubble.addView(body)
+            bubble.addView(text(Messages.clock(m.time) + if (m.me) "  ✓✓" else "", 11f, Ui.GREY).apply { gravity = Gravity.END },
+                LinearLayout.LayoutParams(-1, -2))
+            chat.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
+                gravity = if (m.me) Gravity.END else Gravity.START
+                topMargin = dp(6)
+            })
         }
-    }
-
-    private fun open(uri: Uri, mime: String) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-        } catch (_: Exception) {
-            toast("No app can open this file. Look in Downloads/BMS.")
-        }
+        scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
     /** the chosen phone, only if it is nearby right now */
-    private fun target(): Peer? {
+    private fun target(): Messages.Peer? {
         val p = current?.takeIf { it.address != null }
-        if (p == null) toast("Choose a phone that is nearby")
+        if (p == null) toast("This phone is not nearby. Tap ⋮ to search.")
         return p
     }
 
-    private fun sendAll(p: Peer, make: () -> List<Messages.Source>) {
+    private fun call(video: Boolean) {
+        val p = target() ?: return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
+            return
+        }
+        CallSession.wantVideo = video
+        startForegroundService(Intent(this, CallService::class.java)
+            .setAction(if (p.bt) CallService.A_CALL_BT else CallService.A_CALL_WIFI)
+            .putExtra(CallService.X_ADDR, p.address).putExtra(CallService.X_NAME, p.name))
+    }
+
+    private fun attach() {
+        AlertDialog.Builder(this).setItems(arrayOf("Files", "App")) { _, i -> if (i == 0) pickFiles("*/*") else pickApp() }.show()
+    }
+
+    private fun send() {
+        val text = input.text.toString().trim().take(1000)
+        val p = target() ?: return
+        input.setText("")
+        Thread {
+            if (!Messages.send(applicationContext, p.bt, p.address!!, p.name, text)) h.post {
+                input.setText(text)
+                toast("Not sent. Open BMS on the other phone.")
+            }
+        }.start()
+    }
+
+    private fun sendAll(p: Messages.Peer, make: () -> List<Messages.Source>) {
         val c = applicationContext
         Thread {
             val ok = try { make().all { Messages.send(c, p.bt, p.address!!, p.name, "", it) } } catch (_: Exception) { false }
@@ -189,7 +221,7 @@ class MessageActivity : Activity() {
             return
         }
         recorder = r; voiceFile = f; voicePeer = p
-        voice.text = "Stop and send"
+        voice.text = "⏹"; input.hint = "Recording… tap ⏹ to send"
     }
 
     private fun stopRecording(send: Boolean) {
@@ -197,18 +229,16 @@ class MessageActivity : Activity() {
         recorder = null
         val good = try { r.stop(); true } catch (_: Exception) { false }
         r.release()
-        voice.text = "Record voice message"
+        voice.text = "🎤"; input.hint = "Message"
         val f = voiceFile ?: return
         val p = voicePeer ?: return
         if (send && good) sendAll(p) { listOf(Messages.Source(f.name, "audio/mp4", f.length()) { f.inputStream() }) }
     }
 
     // ───── any file ─────
-    private var filePeer: Peer? = null
-
-    private fun pickFiles() {
+        private fun pickFiles(type: String) {
         filePeer = target() ?: return
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType(type)
             .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 3)
     }
 

@@ -15,6 +15,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RadioButton
@@ -142,12 +143,6 @@ class MainActivity : Activity() {
         callRow.addView(callBtn("Bluetooth Call", "bt"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(6) })
         callRow.addView(callBtn("Wi-Fi Call", "wifi"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(6) })
         root.addView(callRow)
-        root.addView(Button(this).apply {
-            text = "Message"; textSize = 16f; setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#1FA971"))
-            setOnClickListener { startActivity(Intent(this@MainActivity, MessageActivity::class.java)) }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(10) })
-
         updBtn = Button(this).apply {
             textSize = 16f; setTextColor(Color.WHITE); visibility = View.GONE
             setBackgroundColor(Color.parseColor("#2D7FF9"))
@@ -164,12 +159,46 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
         try { verText.text = "BMS v" + packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) {}
 
-        setContentView(ScrollView(this).apply { setBackgroundColor(Color.parseColor("#101418")); addView(root) })
+        // the old home options now live in a sidebar; the chat list is the home page
+        val side = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#101418")); addView(root)
+            visibility = View.GONE; isClickable = true
+        }
+        val shade = View(this).apply { setBackgroundColor(Color.parseColor("#99000000")); visibility = View.GONE }
+        fun menu(open: Boolean) {
+            val v = if (open) View.VISIBLE else View.GONE
+            side.visibility = v; shade.visibility = v
+        }
+        closeMenu = { if (side.visibility == View.VISIBLE) { menu(false); true } else false }
+        shade.setOnClickListener { menu(false) }
+        val hv = HomeView(this, { menu(true) }, { shareApp() })
+        home = hv
+        Ui.lightBars(this)
+        setContentView(FrameLayout(this).apply {
+            addView(hv.view)
+            addView(shade)
+            addView(side, FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.85).toInt(), -1))
+        })
+        val need = ArrayList<String>()
+        if (Build.VERSION.SDK_INT >= 31) need.add(Manifest.permission.BLUETOOTH_CONNECT)
+        if (Build.VERSION.SDK_INT >= 33) need.add(Manifest.permission.POST_NOTIFICATIONS)
+        val missing = need.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 78)
+        CallService.startReady(this)
+        Messages.listen(this)
+        hv.find()
     }
+
+    private var home: HomeView? = null
+    private var closeMenu: () -> Boolean = { false }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onBackPressed() { if (!closeMenu()) super.onBackPressed() }
 
     private fun currentMode() = if (radioBt.isChecked) OutputMode.BLUETOOTH else OutputMode.PHONE_SPEAKER
 
     private fun refresh() {
+        home?.tick(updBtn.visibility == View.VISIBLE)
         val running = VoiceService.isRunning()
         radioPhone.isEnabled = !running
         radioBt.isEnabled = !running

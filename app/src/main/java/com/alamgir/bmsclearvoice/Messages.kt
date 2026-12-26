@@ -34,7 +34,24 @@ object Messages {
 
     private fun prefs(c: Context) = c.getSharedPreferences("bms_messages", Context.MODE_PRIVATE)
 
-    class Item(val me: Boolean, val text: String, val uri: String?, val mime: String)
+    class Item(val me: Boolean, val text: String, val uri: String?, val mime: String, val time: Long)
+    class Peer(val name: String, val bt: Boolean, val address: String?)
+
+    fun clock(t: Long): String = if (t == 0L) "" else
+        java.text.SimpleDateFormat(if (android.text.format.DateUtils.isToday(t)) "h:mm a" else "d MMM", java.util.Locale.US).format(java.util.Date(t))
+
+    /** Blocking: phones answering on Wi-Fi, plus paired Bluetooth devices. */
+    @SuppressLint("MissingPermission")
+    fun discover(c: Context): List<Peer> {
+        val out = ArrayList<Peer>()
+        for ((ip, name) in WifiDiscovery.find()) out.add(Peer(name, false, ip))
+        try {
+            val ad = (c.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            if (ad != null && ad.isEnabled) for (d in ad.bondedDevices)
+                if (out.none { it.name == d.name }) out.add(Peer(d.name ?: d.address, true, d.address))
+        } catch (_: Exception) {}
+        return out
+    }
     /** what to send: a file, a voice note or an app */
     class Source(val name: String, val mime: String, val size: Long, val open: () -> InputStream)
     @Volatile var status = ""
@@ -46,8 +63,8 @@ object Messages {
         val a = raw(c, peer)
         return (0 until a.length()).map {
             val o = a.optJSONObject(it)
-            if (o == null) Item(false, a.getString(it), null, "")
-            else Item(o.optBoolean("me"), o.optString("text"), o.optString("uri").ifEmpty { null }, o.optString("mime"))
+            if (o == null) Item(false, a.getString(it), null, "", 0L)
+            else Item(o.optBoolean("me"), o.optString("text"), o.optString("uri").ifEmpty { null }, o.optString("mime"), o.optLong("t"))
         }
     }
 
@@ -56,7 +73,7 @@ object Messages {
     @Synchronized
     private fun save(c: Context, peer: String, me: Boolean, text: String, uri: String = "", mime: String = "") {
         val a = raw(c, peer)
-        a.put(JSONObject().put("me", me).put("text", text).put("uri", uri).put("mime", mime))
+        a.put(JSONObject().put("me", me).put("text", text).put("uri", uri).put("mime", mime).put("t", System.currentTimeMillis()))
         while (a.length() > 200) a.remove(0)
         prefs(c).edit().putString(peer, a.toString()).apply()
     }

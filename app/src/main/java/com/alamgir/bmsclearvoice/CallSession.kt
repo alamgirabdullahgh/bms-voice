@@ -27,6 +27,8 @@ object CallSession {
     @Volatile var connectedAt = 0L
     @Volatile var onChange: (() -> Unit)? = null
     @Volatile var engine: CallEngine? = null
+    /** the call was started with the video button */
+    @Volatile var wantVideo = false
     /** the latest picture from the other phone */
     @Volatile var remoteVideo: ByteArray? = null
     @Volatile var remoteVideoAt = 0L
