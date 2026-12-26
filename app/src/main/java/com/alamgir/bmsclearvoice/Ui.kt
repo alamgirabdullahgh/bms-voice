@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -25,6 +26,13 @@ object Ui {
         gravity = Gravity.CENTER
         minWidth = dp(44); minHeight = dp(44)
         setOnClickListener { click() }
+    }
+
+    fun Activity.img(res: Int, size: Int = 46, color: String = "#111B21", click: (() -> Unit)? = null) = ImageView(this).apply {
+        setImageResource(res); setColorFilter(Color.parseColor(color))
+        scaleType = ImageView.ScaleType.CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+        if (click != null) setOnClickListener { click() }
     }
 
     fun Activity.avatar(name: String, size: Int): View = text(name.trim().take(1).uppercase(), size / 2.4f, "#FFFFFF").apply {

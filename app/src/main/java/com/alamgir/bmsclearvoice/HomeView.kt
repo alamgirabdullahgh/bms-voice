@@ -19,7 +19,7 @@ import android.widget.ScrollView
 import android.widget.Toast
 import com.alamgir.bmsclearvoice.Ui.avatar
 import com.alamgir.bmsclearvoice.Ui.dp
-import com.alamgir.bmsclearvoice.Ui.icon
+import com.alamgir.bmsclearvoice.Ui.img
 import com.alamgir.bmsclearvoice.Ui.text
 
 /** Home: chat list with search, and bottom tabs Chats / Calls / Files / Tools. */
@@ -30,9 +30,11 @@ class HomeView(private val a: Activity, private val openMenu: () -> Unit, privat
     private var searching = false
     private var shown = ""
     private val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-    private val menu = a.icon("☰") { openMenu() }
+    private val menu = a.img(R.drawable.ic_menu) { openMenu() }
+    private val netLine = a.text("", 12f, Ui.GREY).apply { setPadding(a.dp(20), 0, a.dp(20), a.dp(6)); setOnClickListener { Net.check(a) } }
+    private var netAt = 0L
     private val search = EditText(a).apply {
-        hint = "🔍  Search..."; setSingleLine(); textSize = 16f
+        hint = "Search..."; setSingleLine(); textSize = 16f
         setTextColor(Color.BLACK); setHintTextColor(Color.parseColor(Ui.GREY))
         background = Ui.round("#F5F5F5", a.dp(28).toFloat())
         setPadding(a.dp(20), a.dp(12), a.dp(20), a.dp(12))
