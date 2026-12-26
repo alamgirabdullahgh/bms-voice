@@ -26,6 +26,13 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32" />
 
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@android:drawable/ic_btn_speak_now"
@@ -50,6 +57,7 @@
 
         <activity
             android:name=".MessageActivity"
+            android:screenOrientation="portrait"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
@@ -76,6 +84,7 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <provider android:name=".FilesProvider" android:authorities="com.alamgir.bmsclearvoice.files" android:exported="false" android:grantUriPermissions="true" />
         <service android:name=".UpdateService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".UpdateJobService" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <provider android:name=".ApkShareProvider" android:authorities="com.alamgir.bmsclearvoice.apkshare" android:exported="false" android:grantUriPermissions="true" />
