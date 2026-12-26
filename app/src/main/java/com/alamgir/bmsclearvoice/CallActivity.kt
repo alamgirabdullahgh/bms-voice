@@ -14,6 +14,13 @@ import android.net.wifi.p2p.WifiP2pInfo
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.text.InputFilter
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.ImageView
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -49,6 +56,18 @@ class CallActivity : Activity() {
     private var p2pPeers: List<WifiP2pDevice> = emptyList()
     private var direct: WifiDirect? = null
     private var dialing: String? = null
+    private var camera: CallCamera? = null
+    private var front = true
+    private var remoteView: ImageView? = null
+    private var chatView: TextView? = null
+    private var shownVideo: ByteArray? = null
+    private var shownMessages = -1
+    private val draft by lazy {
+        EditText(this).apply {
+            hint = "Write a message"; setTextColor(Color.WHITE); setHintTextColor(grey)
+            filters = arrayOf<InputFilter>(InputFilter.LengthFilter(1000))
+        }
+    }
 
     private val ticker = object : Runnable {
         override fun run() { tick(); handler.postDelayed(this, 250) }
@@ -106,6 +125,7 @@ class CallActivity : Activity() {
     override fun onPause() {
         handler.removeCallbacks(ticker)
         stopScan()
+        stopCamera()
         super.onPause()
     }
 
@@ -211,6 +231,10 @@ class CallActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, perms, results)
+        if (code == 6) {
+            if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) startCamera()
+            return
+        }
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val btOk = Build.VERSION.SDK_INT < 31 || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         val p = pending
@@ -227,13 +251,53 @@ class CallActivity : Activity() {
         startForegroundService(i)
     }
 
+    // ───── video ─────
+    private fun startCamera() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 6)
+            return
+        }
+        camera?.stop()
+        camera = CallCamera(this, front) { CallSession.sendVideo(it) }.also { it.start() }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        renderedKey = ""
+    }
+
+    private fun stopCamera() {
+        val c = camera ?: return
+        camera = null
+        c.stop()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        Thread { try { CallSession.sendVideo(ByteArray(0)) } catch (_: Exception) {} }.start()
+        renderedKey = ""
+    }
+
+    private fun showCall() {
+        val v = CallSession.remoteVideo?.takeIf { System.currentTimeMillis() - CallSession.remoteVideoAt < 3000 }
+        if (v !== shownVideo) {
+            shownVideo = v
+            val bmp = v?.let { BitmapFactory.decodeByteArray(it, 1, it.size - 1) }
+            remoteView?.visibility = if (bmp == null) View.GONE else View.VISIBLE
+            if (v != null && bmp != null) {
+                val m = Matrix().apply { postRotate(v[0] * 90f) }
+                remoteView?.setImageBitmap(Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true))
+            }
+        }
+        if (CallSession.messages.size != shownMessages) {
+            shownMessages = CallSession.messages.size
+            chatView?.text = CallSession.messages.takeLast(50).joinToString("\n")
+        }
+    }
+
     // ───── screen ─────
     private fun tick() {
         val s = CallSession.state
         val key = s.name + "|" + found.size + "|" + finding + "|" + CallSession.info + "|" + CallSession.muted +
-            "|" + CallSession.speaker + "|" + CallSession.peerName + "|" + btFound.size + "|" + btScanning + "|" + p2pPeers.size + "|" + dialing
+            "|" + CallSession.speaker + "|" + CallSession.peerName + "|" + btFound.size + "|" + btScanning + "|" + p2pPeers.size + "|" + dialing + "|" + (camera != null)
         if (key != renderedKey) { renderedKey = key; render() }
+        if (s != CallState.CONNECTED) stopCamera()
         if (s == CallState.CONNECTED) {
+            showCall()
             val sec = ((System.currentTimeMillis() - CallSession.connectedAt) / 1000).toInt()
             timerView?.text = String.format("%02d:%02d", sec / 60, sec % 60)
             levelBar?.progress = minOf(100, ((CallSession.engine?.level ?: 0f) * 1500f).toInt())
@@ -242,6 +306,7 @@ class CallActivity : Activity() {
 
     private fun render() {
         content.removeAllViews()
+        remoteView = null; chatView = null; shownVideo = null; shownMessages = -1
         timerView = null
         levelBar = null
         when (CallSession.state) {
@@ -268,7 +333,23 @@ class CallActivity : Activity() {
                 add(label("Your voice level", 11f, grey), top = 2)
                 add(button(if (CallSession.muted) "Unmute" else "Mute", if (CallSession.muted) "#F5B942" else "#26303A") { CallSession.changeMuted(!CallSession.muted) }, 52, 22)
                 add(button(if (CallSession.speaker) "Speaker: ON" else "Speaker: OFF", if (CallSession.speaker) "#2D7FF9" else "#26303A") { CallSession.changeSpeaker(!CallSession.speaker) }, 52, 10)
-                add(button("Hang up", "#D64545") { CallSession.hangup() }, 60, 20)
+                val iv = ImageView(this).apply { adjustViewBounds = true; visibility = View.GONE }
+                remoteView = iv
+                add(iv, 320, 14)
+                add(button(if (camera != null) "Video: ON" else "Video: OFF", if (camera != null) "#2D7FF9" else "#26303A") {
+                    if (camera != null) stopCamera() else startCamera()
+                }, 52, 10)
+                if (camera != null) add(button("Switch camera", "#26303A") { front = !front; startCamera() }, 48, 10)
+                add(button("Hang up", "#D64545") { CallSession.hangup() }, 60, 12)
+                val chat = label("", 15f)
+                chatView = chat
+                add(chat, top = 16)
+                (draft.parent as? ViewGroup)?.removeView(draft)
+                add(draft, top = 8)
+                add(button("Send", "#1FA971") {
+                    val m = draft.text.toString().trim()
+                    if (m.isNotEmpty()) { CallSession.sendText(m); draft.setText("") }
+                }, 48, 6)
             }
         }
     }

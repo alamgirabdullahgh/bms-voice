@@ -21,6 +21,8 @@ interface TransportEvents {
     fun onIncoming(who: String)     // we are the one waiting: someone is calling us
     fun onAccepted()                // we are the caller: the other side answered
     fun onHangup(reason: String)    // call ended / declined / link lost
+    fun onText(text: String)
+    fun onVideo(data: ByteArray)    // rotation(1 byte, x90) + JPEG; empty = camera off
 }
 
 /** A link to the other phone. Protocol: HELLO (caller->callee), ACCEPT (answer), HANGUP, AUDIO frames. */
@@ -30,6 +32,9 @@ abstract class CallTransport(protected val ev: TransportEvents) {
         const val T_ACCEPT = 2
         const val T_HANGUP = 3
         const val T_AUDIO = 4
+        const val T_TEXT = 5
+        const val T_VIDEO = 6
+        const val MAX_VIDEO = 60000
         const val FRAME_BYTES = CallEngine.FRAME_BYTES
     }
 
@@ -41,6 +46,30 @@ abstract class CallTransport(protected val ev: TransportEvents) {
     abstract fun sendControl(type: Int)
     abstract fun answer()
     abstract fun close()
+    protected abstract fun sendData(type: Int, data: ByteArray): Boolean
+
+    private var textId = (System.currentTimeMillis() and 0xFFFFFF).toInt()
+    private val seen = HashSet<Int>()
+
+    /** UDP may lose a packet, so a message goes several times with one id; the receiver keeps one. */
+    fun sendText(text: String, copies: Int): Boolean {
+        val id = ++textId
+        val body = text.toByteArray(Charsets.UTF_8)
+        val b = java.nio.ByteBuffer.allocate(4 + body.size).putInt(id).put(body).array()
+        var ok = false
+        for (i in 0 until copies) {
+            ok = sendData(T_TEXT, b) || ok
+            if (i < copies - 1) try { Thread.sleep(60) } catch (_: InterruptedException) {}
+        }
+        return ok
+    }
+
+    fun sendVideo(data: ByteArray) { if (data.size <= MAX_VIDEO) sendData(T_VIDEO, data) }
+
+    protected fun gotText(b: ByteArray) {
+        if (b.size < 4) return
+        if (seen.add(java.nio.ByteBuffer.wrap(b).int)) ev.onText(String(b, 4, b.size - 4, Charsets.UTF_8))
+    }
 
     fun nextAudio(): ByteArray? = rx.poll(60, TimeUnit.MILLISECONDS)
 
@@ -81,6 +110,9 @@ class UdpTransport(ev: TransportEvents, private val host: Boolean, private val t
 
     override fun sendControl(type: Int) { try { raw(type) } catch (_: Exception) {} }
 
+    override fun sendData(type: Int, data: ByteArray): Boolean =
+        connected && try { raw(type, data); true } catch (_: Exception) { false }
+
     override fun answer() {
         connected = true
         lastRx = System.currentTimeMillis()
@@ -98,7 +130,7 @@ class UdpTransport(ev: TransportEvents, private val host: Boolean, private val t
             else DatagramSocket()
             s.soTimeout = 200
             sock = s
-            val buf = ByteArray(2048)
+            val buf = ByteArray(65536)
             var lastHello = 0L
             val t0 = System.currentTimeMillis()
             while (!ended) {
@@ -129,6 +161,8 @@ class UdpTransport(ev: TransportEvents, private val host: Boolean, private val t
                 when (type) {
                     T_AUDIO -> if (p.length == 1 + FRAME_BYTES) pushRx(buf.copyOfRange(1, p.length))
                     T_HANGUP -> finish("The other side ended the call")
+                    T_TEXT -> if (connected) gotText(buf.copyOfRange(1, p.length))
+                    T_VIDEO -> if (connected) ev.onVideo(buf.copyOfRange(1, p.length))
                 }
             }
         } catch (e: Exception) {
@@ -166,6 +200,8 @@ class BtTransport(ev: TransportEvents, private val bt: BluetoothSocket, private 
                 lastRx = System.currentTimeMillis()
                 when (type) {
                     T_AUDIO -> if (len == FRAME_BYTES) pushRx(data)
+                    T_TEXT -> if (connected) gotText(data)
+                    T_VIDEO -> if (connected) ev.onVideo(data)
                     T_ACCEPT -> if (!connected) { connected = true; ev.onAccepted() }
                     T_HANGUP -> { finish("The other side ended the call"); return }
                 }
@@ -193,6 +229,7 @@ class BtTransport(ev: TransportEvents, private val bt: BluetoothSocket, private 
 
     override fun sendAudio(frame: ByteArray): Boolean = if (!connected) true else write(T_AUDIO, frame)
     override fun sendControl(type: Int) { write(type, null) }
+    override fun sendData(type: Int, data: ByteArray): Boolean = connected && write(type, data)
     override fun answer() { connected = true; write(T_ACCEPT, null) }
     override fun close() {
         ended = true

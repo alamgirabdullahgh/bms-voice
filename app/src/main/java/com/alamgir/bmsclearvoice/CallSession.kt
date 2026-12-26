@@ -27,6 +27,10 @@ object CallSession {
     @Volatile var connectedAt = 0L
     @Volatile var onChange: (() -> Unit)? = null
     @Volatile var engine: CallEngine? = null
+    /** chat of the current call, and the latest picture from the other phone */
+    val messages = java.util.concurrent.CopyOnWriteArrayList<String>()
+    @Volatile var remoteVideo: ByteArray? = null
+    @Volatile var remoteVideoAt = 0L
 
     private var transport: CallTransport? = null
     private var listener: BluetoothServerSocket? = null
@@ -53,6 +57,11 @@ object CallSession {
         }
         override fun onAccepted() { startTalking() }
         override fun onHangup(reason: String) { endCall(reason) }
+        override fun onText(text: String) { messages.add("$peerName: $text") }
+        override fun onVideo(data: ByteArray) {
+            remoteVideo = if (data.size > 1) data else null
+            remoteVideoAt = System.currentTimeMillis()
+        }
     }
 
     private fun teardown() {
@@ -71,6 +80,7 @@ object CallSession {
         synchronized(this) {
             teardown()
             link = l; muted = false; speaker = false
+            messages.clear(); remoteVideo = null
             set(s, i, who)
         }
     }
@@ -250,6 +260,17 @@ object CallSession {
             e.start { reason -> endCall(reason) }
         }
     }
+
+    fun sendText(text: String) {
+        val t = transport ?: return
+        if (state != CallState.CONNECTED) return
+        val copies = if (link == CallLink.WIFI) 3 else 1
+        Thread({
+            messages.add(if (t.sendText(text, copies)) "Me: $text" else "Not sent: $text")
+        }, "call-text").start()
+    }
+
+    fun sendVideo(data: ByteArray) { if (state == CallState.CONNECTED) transport?.sendVideo(data) }
 
     fun endCall(reason: String) {
         synchronized(this) {
