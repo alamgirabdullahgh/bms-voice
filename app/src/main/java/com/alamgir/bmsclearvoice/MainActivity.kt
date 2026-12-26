@@ -246,6 +246,8 @@ class MainActivity : Activity() {
 
     /** Opens the phone's own Bluetooth / Wi-Fi page. Choosing a phone there starts the call; Back returns here. */
     private fun armCall(link: String) {
+        // Wi-Fi: কোনো নেটওয়ার্ক/পাসওয়ার্ড লাগে না; অ্যাপের ভেতরেই আশেপাশের ফোন (Wi-Fi Direct) দেখায়
+        if (link == "wifi") { startActivity(Intent(this, CallActivity::class.java).putExtra("link", "wifi")); return }
         val need = ArrayList<String>()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.BLUETOOTH_CONNECT)

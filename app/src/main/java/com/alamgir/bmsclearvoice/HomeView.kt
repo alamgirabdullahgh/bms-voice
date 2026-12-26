@@ -153,7 +153,7 @@ class HomeView(private val a: Activity, private val openMenu: () -> Unit, privat
                 if (chats.isEmpty() && !searching) note("No chats yet. Use the same Wi-Fi/hotspot or pair by Bluetooth, then tap ＋.")
             }
             1 -> {
-                row("Wi-Fi Call", "Same Wi-Fi or hotspot", "") { a.startActivity(Intent(a, CallActivity::class.java).putExtra("link", "wifi")) }
+                row("Wi-Fi Call", "পাসওয়ার্ড লাগে না", "") { a.startActivity(Intent(a, CallActivity::class.java).putExtra("link", "wifi")) }
                 row("Bluetooth Call", "Nearby phone", "") { a.startActivity(Intent(a, CallActivity::class.java).putExtra("link", "bt")) }
             }
             2 -> {

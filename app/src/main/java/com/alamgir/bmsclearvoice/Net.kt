@@ -33,8 +33,11 @@ object Net {
     private fun adapter(c: Context): BluetoothAdapter? = (c.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
     private fun btOn(c: Context) = try { adapter(c)?.isEnabled == true } catch (_: Exception) { false }
 
+    private fun wifiOn(c: Context) =
+        (c.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.isWifiEnabled == true
+
     fun line(c: Context): String =
-        (if (localIp() != null) "🟢 Wi-Fi/Hotspot" else "🔴 Wi-Fi/Hotspot") + "    " +
+        (if (wifiOn(c) || localIp() != null) "🟢 Wi-Fi" else "🔴 Wi-Fi") + "    " +
         (if (btOn(c)) "🟢 Bluetooth" else "🔴 Bluetooth") + "    (চাপলে বিস্তারিত)"
 
     @SuppressLint("MissingPermission")
@@ -51,7 +54,7 @@ object Net {
         var scan = "খোঁজা হচ্ছে…"
         val paired = try { adapter(a)?.bondedDevices?.size ?: 0 } catch (_: Exception) { 0 }
         fun report() = "Wi-Fi: " + (if (wifi) "চালু" else "বন্ধ") +
-            "\nWi-Fi/হটস্পট ঠিকানা: " + (ip ?: "নেই (কোনো নেটওয়ার্কে যুক্ত নয়)") +
+            "\nWi-Fi/হটস্পট ঠিকানা: " + (ip ?: "নেই (কলের জন্য দরকার নেই)") +
             "\nWi-Fi-তে BMS ফোন: " + phones +
             "\nWi-Fi মেসেজ নিতে প্রস্তুত: " + (if (Messages.wifiOn) "হ্যাঁ" else "না") +
             "\n\nBluetooth: " + (if (btOn(a)) "চালু" else "বন্ধ") +

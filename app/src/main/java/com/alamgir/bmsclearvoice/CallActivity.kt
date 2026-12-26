@@ -92,7 +92,7 @@ class CallActivity : Activity() {
         }
         root.addView(label(if (link == CallLink.BLUETOOTH) "Bluetooth Call" else "Wi-Fi Call", 26f, bold = true))
         root.addView(label(if (link == CallLink.BLUETOOTH) "Talk to a paired phone, both ways at once"
-            else "Talk over the same Wi-Fi or hotspot, both ways at once", 13f, grey))
+            else "কোনো নেটওয়ার্ক বা পাসওয়ার্ড লাগে না, শুধু দুই ফোনে Wi-Fi চালু রাখুন", 13f, grey))
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(content)
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.parseColor("#101418")); addView(root) })
@@ -341,7 +341,7 @@ class CallActivity : Activity() {
     private fun idleWifi() {
         add(label("Phones nearby", 16f, bold = true), top = 22)
         add(label(if (dialing != null) "Connecting… the other phone may ask to accept once." else
-            "Tap a phone to call it. Both phones need BMS installed and Wi-Fi on.", 12f, grey), top = 4)
+            "ফোনের নামে চাপুন। দুই ফোনেই BMS খোলা ও Wi-Fi চালু থাকতে হবে।", 12f, grey), top = 4)
         for (d in p2pPeers) {
             val n = d.deviceName.ifBlank { d.deviceAddress }
             add(button("Call $n", "#26303A") {
@@ -358,7 +358,8 @@ class CallActivity : Activity() {
         }
         if (p2pPeers.isEmpty() && found.isEmpty()) add(label(if (finding) "Looking for phones…" else "No phones found yet.", 13f, grey), top = 8)
         add(button("Search again", "#2D7FF9") { rescan() }, 48, 14)
-        add(button("Open Wi-Fi settings", "#26303A") { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }, 44, 10)
+        if ((applicationContext.getSystemService(WIFI_SERVICE) as? android.net.wifi.WifiManager)?.isWifiEnabled != true)
+            add(button("Wi-Fi চালু করুন", "#26303A") { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }, 44, 10)
     }
 
     @SuppressLint("MissingPermission")
