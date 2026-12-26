@@ -142,6 +142,11 @@ class MainActivity : Activity() {
         callRow.addView(callBtn("Bluetooth Call", "bt"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(6) })
         callRow.addView(callBtn("Wi-Fi Call", "wifi"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(6) })
         root.addView(callRow)
+        root.addView(Button(this).apply {
+            text = "Message"; textSize = 16f; setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1FA971"))
+            setOnClickListener { startActivity(Intent(this@MainActivity, MessageActivity::class.java)) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(10) })
 
         updBtn = Button(this).apply {
             textSize = 16f; setTextColor(Color.WHITE); visibility = View.GONE

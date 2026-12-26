@@ -17,8 +17,6 @@ import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import android.text.InputFilter
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.ImageView
 import android.graphics.Typeface
@@ -59,15 +57,7 @@ class CallActivity : Activity() {
     private var camera: CallCamera? = null
     private var front = true
     private var remoteView: ImageView? = null
-    private var chatView: TextView? = null
     private var shownVideo: ByteArray? = null
-    private var shownMessages = -1
-    private val draft by lazy {
-        EditText(this).apply {
-            hint = "Write a message"; setTextColor(Color.WHITE); setHintTextColor(grey)
-            filters = arrayOf<InputFilter>(InputFilter.LengthFilter(1000))
-        }
-    }
 
     private val ticker = object : Runnable {
         override fun run() { tick(); handler.postDelayed(this, 250) }
@@ -283,10 +273,6 @@ class CallActivity : Activity() {
                 remoteView?.setImageBitmap(Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true))
             }
         }
-        if (CallSession.messages.size != shownMessages) {
-            shownMessages = CallSession.messages.size
-            chatView?.text = CallSession.messages.takeLast(50).joinToString("\n")
-        }
     }
 
     // ───── screen ─────
@@ -306,7 +292,7 @@ class CallActivity : Activity() {
 
     private fun render() {
         content.removeAllViews()
-        remoteView = null; chatView = null; shownVideo = null; shownMessages = -1
+        remoteView = null; shownVideo = null
         timerView = null
         levelBar = null
         when (CallSession.state) {
@@ -341,15 +327,6 @@ class CallActivity : Activity() {
                 }, 52, 10)
                 if (camera != null) add(button("Switch camera", "#26303A") { front = !front; startCamera() }, 48, 10)
                 add(button("Hang up", "#D64545") { CallSession.hangup() }, 60, 12)
-                val chat = label("", 15f)
-                chatView = chat
-                add(chat, top = 16)
-                (draft.parent as? ViewGroup)?.removeView(draft)
-                add(draft, top = 8)
-                add(button("Send", "#1FA971") {
-                    val m = draft.text.toString().trim()
-                    if (m.isNotEmpty()) { CallSession.sendText(m); draft.setText("") }
-                }, 48, 6)
             }
         }
     }

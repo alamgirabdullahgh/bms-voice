@@ -57,6 +57,7 @@ class CallService : Service() {
     private val btCheck = object : Runnable {
         override fun run() {
             if (isReady(applicationContext)) {
+                Messages.listen(applicationContext)
                 if (CallSession.state == CallState.WAITING) CallSession.startBtListener(applicationContext)
                 h.postDelayed(this, 20000)
             }
@@ -112,6 +113,7 @@ class CallService : Service() {
         if (p2p == null) { val w = WifiDirect(ctx, null, null); p2p = w; w.start(45000) }
         if (CallSession.state == CallState.IDLE || CallSession.state == CallState.ENDED) CallSession.hostReady(ctx)
         h.removeCallbacks(btCheck); h.postDelayed(btCheck, 20000)
+        Messages.listen(ctx)
     }
 
     // ───── "pick a phone in the phone's own Bluetooth / Wi-Fi page" -> the call starts ─────
