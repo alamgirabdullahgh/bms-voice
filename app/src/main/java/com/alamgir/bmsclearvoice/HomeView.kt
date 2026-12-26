@@ -38,6 +38,10 @@ class HomeView(private val a: Activity, private val openMenu: () -> Unit, privat
         setTextColor(Color.BLACK); setHintTextColor(Color.parseColor(Ui.GREY))
         background = Ui.round("#F5F5F5", a.dp(28).toFloat())
         setPadding(a.dp(20), a.dp(12), a.dp(20), a.dp(12))
+            minHeight = a.dp(48)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
+            compoundDrawablePadding = a.dp(14)
+            compoundDrawableTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(Ui.GREY))
         addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) { render() }
             override fun beforeTextChanged(s: CharSequence?, x: Int, y: Int, z: Int) {}
@@ -53,15 +57,17 @@ class HomeView(private val a: Activity, private val openMenu: () -> Unit, privat
         top.addView(menu)
         top.addView(a.text("BMS", 24f).apply { setTypeface(null, Typeface.BOLD); setPadding(a.dp(8), 0, 0, 0) },
             LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(a.icon("📷", 20f) { toast("Open a chat, then tap the photo button") })
-        top.addView(a.icon("⋮", 24f) { openMenu() })
+        top.addView(a.img(R.drawable.ic_camera) { toast("Open a chat, then tap the photo button") })
+        top.addView(a.img(R.drawable.ic_more) { openMenu() })
         col.addView(top)
         col.addView(search, LinearLayout.LayoutParams(-1, -2).apply { setMargins(a.dp(12), 0, a.dp(12), a.dp(8)) })
+        col.addView(netLine)
         val body = FrameLayout(a)
         body.addView(ScrollView(a).apply { addView(list) })
-        body.addView(a.icon("＋", 26f, "#FFFFFF") { find() }.apply { background = Ui.round("#111B21", a.dp(16).toFloat()) },
+        body.addView(a.img(R.drawable.ic_plus, 56, "#FFFFFF") { find() }.apply { background = Ui.round("#111B21", a.dp(16).toFloat()) },
             FrameLayout.LayoutParams(a.dp(56), a.dp(56), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, a.dp(16), a.dp(16)) })
         col.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        col.addView(View(a).apply { setBackgroundColor(Color.parseColor("#E9E9E9")) }, LinearLayout.LayoutParams(-1, 2))
         col.addView(tabs)
         view = col
         drawTabs()
@@ -72,19 +78,21 @@ class HomeView(private val a: Activity, private val openMenu: () -> Unit, privat
 
     private fun drawTabs() {
         tabs.removeAllViews()
-        listOf("💬" to "Chats", "📞" to "Calls", "📁" to "Files", "🛠" to "Tools").forEachIndexed { i, (ic, name) ->
-            val c = LinearLayout(a).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                setPadding(0, a.dp(8), 0, a.dp(8))
-                setOnClickListener { tab = i; drawTabs(); render() }
+        listOf(R.drawable.ic_chat to "Chats", R.drawable.ic_phone to "Calls", R.drawable.ic_folder to "Files", R.drawable.ic_tools to "Tools")
+            .forEachIndexed { i, (ic, name) ->
+                val c = LinearLayout(a).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(0, a.dp(12), 0, a.dp(12))
+                    setOnClickListener { tab = i; drawTabs(); render() }
+                }
+                val pill = a.img(ic).apply { if (i == tab) background = Ui.round("#F1EEEA", a.dp(16).toFloat()) }
+                c.addView(pill, LinearLayout.LayoutParams(a.dp(64), a.dp(32)))
+                c.addView(a.text(name, 14f).apply {
+                    gravity = Gravity.CENTER
+                    if (i == tab) setTypeface(null, Typeface.BOLD)
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(6) })
+                tabs.addView(c, LinearLayout.LayoutParams(0, -2, 1f))
             }
-            c.addView(a.text(ic, 20f).apply {
-                gravity = Gravity.CENTER
-                if (i == tab) background = Ui.round("#E7F5E9", a.dp(18).toFloat())
-            }, LinearLayout.LayoutParams(a.dp(60), a.dp(32)))
-            c.addView(a.text(name, 13f).apply { if (i == tab) setTypeface(null, Typeface.BOLD) })
-            tabs.addView(c, LinearLayout.LayoutParams(0, -2, 1f))
-        }
     }
 
     fun find() {
@@ -98,7 +106,8 @@ class HomeView(private val a: Activity, private val openMenu: () -> Unit, privat
 
     /** Called a few times a second by the activity. */
     fun tick(updateAvailable: Boolean) {
-        menu.text = if (updateAvailable) "☰•" else "☰"
+        menu.setColorFilter(Color.parseColor(if (updateAvailable) "#1FA971" else "#111B21"))
+        if (System.currentTimeMillis() - netAt > 3000) { netAt = System.currentTimeMillis(); netLine.text = Net.line(a) }
         render()
     }
 
@@ -109,10 +118,10 @@ class HomeView(private val a: Activity, private val openMenu: () -> Unit, privat
 
     private fun row(name: String, sub: String, time: String, click: () -> Unit) {
         val r = LinearLayout(a).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(a.dp(12), a.dp(10), a.dp(14), a.dp(10))
+            gravity = Gravity.CENTER_VERTICAL; setPadding(a.dp(12), a.dp(12), a.dp(14), a.dp(12))
             setOnClickListener { click() }
         }
-        r.addView(a.avatar(name, 50))
+        r.addView(a.avatar(name, 48))
         val mid = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(12), 0, a.dp(8), 0) }
         for ((s, sp, color) in listOf(Triple(name, 17f, "#111B21"), Triple(sub, 14f, Ui.GREY)))
             mid.addView(a.text(s, sp, color).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
@@ -153,6 +162,7 @@ class HomeView(private val a: Activity, private val openMenu: () -> Unit, privat
                 if (files.isEmpty()) note("Received files will show here.")
             }
             else -> {
+                row("Connection check", "Wi-Fi and Bluetooth", "") { Net.check(a) }
                 row("Share BMS", "Give this app to another phone", "") { shareApp() }
                 row("Mic to speaker & settings", "Volume, sensitivity, update", "") { openMenu() }
             }

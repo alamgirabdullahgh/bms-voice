@@ -17,13 +17,14 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.alamgir.bmsclearvoice.Ui.avatar
 import com.alamgir.bmsclearvoice.Ui.dp
-import com.alamgir.bmsclearvoice.Ui.icon
+import com.alamgir.bmsclearvoice.Ui.img
 import com.alamgir.bmsclearvoice.Ui.text
 import java.io.File
 
@@ -37,7 +38,7 @@ class MessageActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var progress: TextView
     private lateinit var input: EditText
-    private lateinit var voice: TextView
+    private lateinit var voice: ImageView
     private var recorder: MediaRecorder? = null
     private var voiceFile: File? = null
     private var voicePeer: Messages.Peer? = null
@@ -53,20 +54,20 @@ class MessageActivity : Activity() {
         current = Messages.Peer(peerName, intent.getBooleanExtra("bt", false), intent.getStringExtra("address"))
         Ui.lightBars(this)
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#F3EEE7")) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#F5F1EB")) }
         val top = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Color.WHITE); setPadding(0, dp(8), dp(4), dp(8))
         }
-        top.addView(icon("←", 24f) { finish() })
+        top.addView(img(R.drawable.ic_back) { finish() })
         top.addView(avatar(peerName, 40))
         val who = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
         who.addView(text(peerName, 18f).apply { maxLines = 1 })
         status = text("", 12f, Ui.GREY)
         who.addView(status)
         top.addView(who, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(icon("📹", 20f) { call(true) })
-        top.addView(icon("📞", 20f) { call(false) })
-        top.addView(icon("⋮", 24f) { search() })
+        top.addView(img(R.drawable.ic_video) { call(true) })
+        top.addView(img(R.drawable.ic_phone) { call(false) })
+        top.addView(img(R.drawable.ic_more) { search() })
         root.addView(top)
 
         chat = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)) }
@@ -83,15 +84,15 @@ class MessageActivity : Activity() {
             setPadding(dp(18), dp(12), dp(4), dp(12))
         }
         pill.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
-        pill.addView(icon("📎", 20f) { attach() })
-        pill.addView(icon("📷", 20f) { pickFiles("image/*") })
+        pill.addView(img(R.drawable.ic_attach, 44, Ui.GREY) { attach() })
+        pill.addView(img(R.drawable.ic_camera, 44, Ui.GREY) { pickFiles("image/*") })
         bar.addView(pill, LinearLayout.LayoutParams(0, -2, 1f))
-        voice = icon("🎤", 20f, "#FFFFFF") {
+        voice = img(R.drawable.ic_mic, 48, "#FFFFFF") {
             if (recorder == null && input.text.toString().isNotBlank()) send() else record()
         }.apply { background = Ui.round("#111B21", dp(26).toFloat()) }
-        bar.addView(voice, LinearLayout.LayoutParams(dp(50), dp(50)).apply { leftMargin = dp(8) })
+        bar.addView(voice, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
         input.addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(s: Editable?) { if (recorder == null) voice.text = if (s.isNullOrBlank()) "🎤" else "➤" }
+            override fun afterTextChanged(s: Editable?) { if (recorder == null) voice.setImageResource(if (s.isNullOrBlank()) R.drawable.ic_mic else R.drawable.ic_send) }
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
@@ -128,7 +129,7 @@ class MessageActivity : Activity() {
         for (m in items) {
             val bubble = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = Ui.round(if (m.me) "#D9FDD3" else "#FFFFFF", dp(16).toFloat())
+                background = Ui.round(if (m.me) "#D9FDD3" else "#FFFFFF", dp(18).toFloat())
                 setPadding(dp(12), dp(8), dp(12), dp(6))
             }
             val uri = m.uri
@@ -222,7 +223,7 @@ class MessageActivity : Activity() {
             return
         }
         recorder = r; voiceFile = f; voicePeer = p
-        voice.text = "⏹"; input.hint = "Recording… tap ⏹ to send"
+        voice.setImageResource(R.drawable.ic_stop); input.hint = "Recording… tap ⏹ to send"
     }
 
     private fun stopRecording(send: Boolean) {
@@ -230,7 +231,7 @@ class MessageActivity : Activity() {
         recorder = null
         val good = try { r.stop(); true } catch (_: Exception) { false }
         r.release()
-        voice.text = "🎤"; input.hint = "Message"
+        voice.setImageResource(R.drawable.ic_mic); input.hint = "Message"
         val f = voiceFile ?: return
         val p = voicePeer ?: return
         if (send && good) sendAll(p) { listOf(Messages.Source(f.name, "audio/mp4", f.length()) { f.inputStream() }) }

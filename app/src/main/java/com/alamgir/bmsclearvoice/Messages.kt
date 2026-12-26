@@ -28,8 +28,10 @@ import org.json.JSONArray
 object Messages {
     private const val PORT = 47803
     private val BT_UUID: UUID = UUID.fromString("7a1e5d3c-2b4f-4c6a-9d8e-0b1c2d3e4f51")
-    @Volatile private var wifiOn = false
-    @Volatile private var btOn = false
+    @Volatile var wifiOn = false
+        private set
+    @Volatile var btOn = false
+        private set
     private val sendLock = Any()
 
     private fun prefs(c: Context) = c.getSharedPreferences("bms_messages", Context.MODE_PRIVATE)
