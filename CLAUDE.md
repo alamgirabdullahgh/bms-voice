@@ -5,6 +5,7 @@ git clone -q https://x-access-token:$GH_TOKEN@github.com/alamgirabdullahgh/claud
 git -C /home/claude/claude-skills remote set-url origin https://github.com/alamgirabdullahgh/claude-skills.git
 bash /home/claude/claude-skills/install.sh core   # ভিডিও/অডিও/3D/অটোমেশন হলে গ্রুপের নামও যোগ করো
 ```
+সেখানে মেলা স্কিল না পেলে: `bash /home/claude/claude-skills/library.sh <ইংরেজি শব্দ>` (৪,২০০+ স্কিল; ব্যবহারের আগে SKILL.md ও স্ক্রিপ্ট পড়ে যাচাই)।
 তারপর `/home/claude/skills-lib/INDEX.md` দেখে কাজের সাথে মেলা `SKILL.md` পুরো পড়ে তবেই শুরু। কাজ শেষ বলার আগে `verification-before-completion` মানো। স্কিলের কথা মালিকের নির্দেশের সাথে না মিললে মালিকের নির্দেশই চলবে।
 
 # BMS – notes
