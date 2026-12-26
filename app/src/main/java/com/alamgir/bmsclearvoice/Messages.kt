@@ -44,6 +44,7 @@ object Messages {
     @SuppressLint("MissingPermission")
     fun discover(c: Context): List<Peer> {
         val out = ArrayList<Peer>()
+        out.add(Peer(SELF, false, SELF_ADDR))
         for ((ip, name) in WifiDiscovery.find()) out.add(Peer(name, false, ip))
         try {
             val ad = (c.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -55,6 +56,9 @@ object Messages {
     /** what to send: a file, a voice note or an app */
     class Source(val name: String, val mime: String, val size: Long, val open: () -> InputStream)
     @Volatile var status = ""
+    /** one-phone test chat: everything goes through the real send/receive code and comes back here */
+    const val SELF = "Test (এই ফোন)"
+    const val SELF_ADDR = "127.0.0.1"
 
     private fun raw(c: Context, peer: String) = JSONArray(prefs(c).getString(peer, "[]"))
 
@@ -185,9 +189,9 @@ object Messages {
         notify(c, peer, text)
     }
 
-    private fun exchange(i: InputStream, o: OutputStream, text: String, src: Source?): Boolean {
+    private fun exchange(i: InputStream, o: OutputStream, text: String, src: Source?, from: String = WifiDiscovery.deviceName()): Boolean {
         val out = DataOutputStream(o)
-        out.writeUTF(WifiDiscovery.deviceName())
+        out.writeUTF(from)
         out.writeBoolean(src != null)
         out.writeUTF(src?.name ?: text)
         out.writeUTF(src?.mime ?: "text/plain")
@@ -211,7 +215,8 @@ object Messages {
             Socket().use {
                 it.connect(InetSocketAddress(address, PORT), 5000)
                 it.soTimeout = 30000
-                exchange(it.getInputStream(), it.getOutputStream(), text, src)
+                exchange(it.getInputStream(), it.getOutputStream(), text, src,
+                    if (address == SELF_ADDR) SELF else WifiDiscovery.deviceName())
             }
         }
     } catch (_: Exception) { false } }
