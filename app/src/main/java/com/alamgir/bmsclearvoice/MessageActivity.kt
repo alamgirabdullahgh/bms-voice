@@ -287,22 +287,4 @@ class MessageActivity : Activity() {
                 sendAll(p) { listOf(Messages.Source("$name.apk", "application/vnd.android.package-archive", f.length()) { f.inputStream() }) }
             }.show()
     }
-
-    private fun send() {
-        val p = current
-        val text = input.text.toString().trim().take(1000)
-        if (text.isEmpty()) return
-        val address = p?.address
-        if (p == null || address == null) {
-            Toast.makeText(this, "Choose a phone that is nearby", Toast.LENGTH_LONG).show()
-            return
-        }
-        input.setText("")
-        Thread {
-            if (!Messages.send(applicationContext, p.bt, address, p.name, text)) h.post {
-                input.setText(text)
-                Toast.makeText(this, "Not sent. Open BMS on the other phone.", Toast.LENGTH_LONG).show()
-            }
-        }.start()
-    }
 }
