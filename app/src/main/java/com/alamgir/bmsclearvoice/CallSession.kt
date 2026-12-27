@@ -41,6 +41,9 @@ object CallSession {
     private var timeout: Runnable? = null
 
     private fun set(s: CallState, i: String, who: String = peerName) {
+        // রিং শুরু থেকেই "নিজের কথা শোনা" বন্ধ, নইলে কলে নিজের কণ্ঠ ফিরে আসে
+        if (s == CallState.CALLING || s == CallState.INCOMING || s == CallState.CONNECTED)
+            app?.let { try { it.stopService(Intent(it, VoiceService::class.java)) } catch (_: Exception) {} }
         state = s; info = i; peerName = who
         onChange?.invoke()
     }

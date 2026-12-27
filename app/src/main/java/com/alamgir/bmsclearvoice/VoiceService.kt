@@ -47,6 +47,12 @@ class VoiceService : Service() {
             startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         else startForeground(NOTIF_ID, notif)
 
+        val call = CallSession.state
+        if (call == CallState.CALLING || call == CallState.INCOMING || call == CallState.CONNECTED) {
+            lastError = "কল চলার সময় এটা চালু হয় না"
+            stopSelf()
+            return START_NOT_STICKY
+        }
         engine?.stop()
         val e = AudioEngine(this)
         engine = e
